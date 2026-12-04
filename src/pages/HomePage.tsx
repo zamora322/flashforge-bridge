@@ -4,8 +4,10 @@ import { useI18n } from "../i18n/I18nContext";
 import { ConverterWorkspaceTemplate } from "../components/templates/ConverterWorkspaceTemplate";
 import { tauriClient } from "../services/tauriClient";
 import type {
+  BusyState,
   CameraPreset,
   ConversionOptions,
+  InspectResult,
   PlateMeshPayload,
   PrinterProfileInfo,
   QueueItem,
@@ -19,6 +21,11 @@ function getInitialPrinterId(): string {
   } catch {
     return "creator5";
   }
+}
+
+function extractFileName(filePath: string): string {
+  const parts = filePath.split(/[/\\]/);
+  return parts[parts.length - 1] || filePath;
 }
 
 const DEFAULT_OPTIONS: ConversionOptions = {
@@ -40,7 +47,7 @@ export const HomePage: React.FC = () => {
   const [activePlateId, setActivePlateId] = useState<number>(1);
   const [meshPayload, setMeshPayload] = useState<PlateMeshPayload | null>(null);
 
-  const [loadingFiles, setLoadingFiles] = useState(false);
+  const [busyState, setBusyState] = useState<BusyState | null>(null);
   const [loadingMesh, setLoadingMesh] = useState(false);
   const [isBatchConverting, setIsBatchConverting] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
@@ -53,8 +60,20 @@ export const HomePage: React.FC = () => {
   const meshCacheRef = useRef<Map<string, PlateMeshPayload>>(new Map());
   const optionsRef = useRef(options);
   optionsRef.current = options;
+  const busyRef = useRef(false);
 
   const selectedItem = items.find((i) => i.id === selectedId) ?? null;
+
+  const getShortPrinterName = useCallback(
+    (printerId: string) => {
+      const found = catalog?.printers.find((p) => p.id === printerId);
+      return (found?.name ?? "Flashforge Creator 5").replace(
+        /^Flashforge\s+/i,
+        ""
+      );
+    },
+    [catalog]
+  );
 
   useEffect(() => {
     tauriClient
@@ -75,20 +94,38 @@ export const HomePage: React.FC = () => {
 
   const loadFiles = useCallback(
     async (paths: string[]) => {
+      if (busyRef.current) return;
       const valid = paths.filter((p) => p.toLowerCase().endsWith(".3mf"));
       if (valid.length === 0) {
         setGlobalError(t("errors.onlyThreeMf"));
         return;
       }
 
+      busyRef.current = true;
       setGlobalError(null);
       setStatusBanner(null);
-      setLoadingFiles(true);
       try {
-        const inspected = await tauriClient.inspectFiles(
-          valid,
-          optionsRef.current
-        );
+        const inspected: InspectResult[] = [];
+        for (let i = 0; i < valid.length; i++) {
+          const filePath = valid[i];
+          setBusyState({
+            kind: "inspecting",
+            title:
+              valid.length > 1
+                ? t("busy.analyzingMultipleTitle")
+                : t("busy.analyzingTitle"),
+            fileName: extractFileName(filePath),
+            subtitle: t("busy.pleaseWait"),
+            current: i + 1,
+            total: valid.length,
+          });
+          const batch = await tauriClient.inspectFiles(
+            [filePath],
+            optionsRef.current
+          );
+          inspected.push(...batch);
+        }
+
         setItems((prev) => {
           const map = new Map(prev.map((it) => [it.filePath, it]));
           for (const res of inspected) {
@@ -109,7 +146,8 @@ export const HomePage: React.FC = () => {
       } catch (err) {
         setGlobalError(t("errors.inspectFailed", { error: String(err) }));
       } finally {
-        setLoadingFiles(false);
+        busyRef.current = false;
+        setBusyState(null);
       }
     },
     [t]
@@ -224,6 +262,7 @@ export const HomePage: React.FC = () => {
   };
 
   const handleChangeOptions = async (patch: Partial<ConversionOptions>) => {
+    if (busyRef.current) return;
     const next = { ...options, ...patch };
 
     if (patch.targetPrinterId !== undefined) {
@@ -254,11 +293,22 @@ export const HomePage: React.FC = () => {
         patch.nozzleDiameter !== undefined ||
         patch.recenterIfDifferentBed !== undefined)
     ) {
+      busyRef.current = true;
       try {
-        const refreshed = await tauriClient.inspectFiles(
-          items.map((i) => i.filePath),
-          next
-        );
+        const refreshed: InspectResult[] = [];
+        for (let i = 0; i < items.length; i++) {
+          const it = items[i];
+          setBusyState({
+            kind: "refreshing",
+            title: t("busy.updatingTitle"),
+            fileName: it.inspect.fileName,
+            subtitle: t("busy.pleaseWait"),
+            current: i + 1,
+            total: items.length,
+          });
+          const res = await tauriClient.inspectFiles([it.filePath], next);
+          refreshed.push(...res);
+        }
         const byPath = new Map(refreshed.map((r) => [r.filePath, r]));
         setItems((prev) =>
           prev.map((it) => ({
@@ -272,13 +322,26 @@ export const HomePage: React.FC = () => {
         );
       } catch {
         // Mantener inspeccion actual si falla un refresco
+      } finally {
+        busyRef.current = false;
+        setBusyState(null);
       }
     }
   };
 
   const handleConvertCurrent = async () => {
-    if (!selectedItem) return;
+    if (!selectedItem || busyRef.current) return;
+    busyRef.current = true;
     const targetId = selectedItem.id;
+    const shortPrinter = getShortPrinterName(options.targetPrinterId);
+    setBusyState({
+      kind: "converting",
+      title: t("busy.convertingTitle", { printer: shortPrinter }),
+      fileName: selectedItem.inspect.fileName,
+      subtitle: t("busy.pleaseWait"),
+      current: 1,
+      total: 1,
+    });
     setItems((prev) =>
       prev.map((it) =>
         it.id === targetId
@@ -302,12 +365,17 @@ export const HomePage: React.FC = () => {
             : it
         )
       );
+    } finally {
+      busyRef.current = false;
+      setBusyState(null);
     }
   };
 
   const handleConvertAll = async () => {
-    if (items.length === 0) return;
+    if (items.length === 0 || busyRef.current) return;
+    busyRef.current = true;
     setIsBatchConverting(true);
+    const shortPrinter = getShortPrinterName(options.targetPrinterId);
     setItems((prev) =>
       prev.map((it) => ({
         ...it,
@@ -316,25 +384,39 @@ export const HomePage: React.FC = () => {
       }))
     );
 
-    for (const item of items) {
-      try {
-        const res = await tauriClient.convertFile(item.filePath, options);
-        setItems((prev) =>
-          prev.map((it) =>
-            it.id === item.id ? { ...it, status: "done", result: res } : it
-          )
-        );
-      } catch (err) {
-        setItems((prev) =>
-          prev.map((it) =>
-            it.id === item.id
-              ? { ...it, status: "error", errorMessage: String(err) }
-              : it
-          )
-        );
+    try {
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        setBusyState({
+          kind: "converting",
+          title: t("busy.convertingTitle", { printer: shortPrinter }),
+          fileName: item.inspect.fileName,
+          subtitle: t("busy.pleaseWait"),
+          current: i + 1,
+          total: items.length,
+        });
+        try {
+          const res = await tauriClient.convertFile(item.filePath, options);
+          setItems((prev) =>
+            prev.map((it) =>
+              it.id === item.id ? { ...it, status: "done", result: res } : it
+            )
+          );
+        } catch (err) {
+          setItems((prev) =>
+            prev.map((it) =>
+              it.id === item.id
+                ? { ...it, status: "error", errorMessage: String(err) }
+                : it
+            )
+          );
+        }
       }
+    } finally {
+      busyRef.current = false;
+      setBusyState(null);
+      setIsBatchConverting(false);
     }
-    setIsBatchConverting(false);
   };
 
   const handleSelectQueueItem = (id: string) => {
@@ -362,7 +444,7 @@ export const HomePage: React.FC = () => {
       activePlateId={activePlateId}
       meshPayload={meshPayload}
       initializingCatalog={initializingCatalog}
-      loadingFiles={loadingFiles}
+      busyState={busyState}
       loadingMesh={loadingMesh}
       isBatchConverting={isBatchConverting}
       isDragging={isDragging}

@@ -67,7 +67,7 @@
     "filamentBrandGeneric": "Generic (Flashforge)",
     "filamentBrandFlashforge": "Flashforge Oficial",
     "recenterLabel": "Re-centrar cama",
-    "recenterHint": "Si proviene de A1 mini u otro tamaño",
+    "recenterHint": "Centra el bloque de cada placa en la cama destino",
     "colorsHeading": "Colores y filamentos ({{count}})",
     "filamentChangeBadge": "Cambio de filamento activo",
     "singleExtruderBadge": "1 extrusor",
@@ -114,5 +114,13 @@
     "removeCustomTooltip": "Quitar idioma importado",
     "importSuccess": "Idioma \"{{name}}\" cargado correctamente.",
     "importErrorInvalid": "Archivo de idioma inválido. Debe ser un JSON con _meta.code, _meta.nativeName y claves de traducción."
+  },
+  "busy": {
+    "analyzingTitle": "Analizando archivo .3mf...",
+    "analyzingMultipleTitle": "Analizando archivos .3mf...",
+    "convertingTitle": "Convirtiendo para {{printer}}...",
+    "updatingTitle": "Actualizando perfiles y dimensiones...",
+    "progressStep": "{{current}} de {{total}}",
+    "pleaseWait": "Procesando en segundo plano, por favor espera..."
   }
 }

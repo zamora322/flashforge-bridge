@@ -32,3 +32,16 @@
     background: #3d475d;
   }
 }
+
+@keyframes ff-indeterminate {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+.animate-ff-indeterminate {
+  animation: ff-indeterminate 1.35s ease-in-out infinite;
+}

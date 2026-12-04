@@ -72,56 +72,68 @@ pub fn get_profile_catalog(
 }
 
 #[tauri::command]
-pub fn inspect_3mf_files(
+pub async fn inspect_3mf_files(
     state: State<'_, AppContainer>,
     paths: Vec<String>,
     options: ConversionOptions,
 ) -> Result<Vec<InspectResult>, ConverterError> {
-    let mut results = Vec::with_capacity(paths.len());
-    for p in paths {
-        results.push(state.inspect_service.inspect_file(Path::new(&p), &options)?);
-    }
-    Ok(results)
+    let inspect_service = Arc::clone(&state.inspect_service);
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut results = Vec::with_capacity(paths.len());
+        for p in paths {
+            results.push(inspect_service.inspect_file(Path::new(&p), &options)?);
+        }
+        Ok(results)
+    })
+    .await
+    .map_err(|e| ConverterError::Io(std::io::Error::other(e.to_string())))?
 }
 
 #[tauri::command]
-pub fn get_plate_mesh(
+pub async fn get_plate_mesh(
     state: State<'_, AppContainer>,
     file_path: String,
     plate_id: usize,
     options: ConversionOptions,
 ) -> Result<PlateMeshPayload, ConverterError> {
-    state
-        .inspect_service
-        .extract_plate_mesh(Path::new(&file_path), plate_id, &options)
+    let inspect_service = Arc::clone(&state.inspect_service);
+    tauri::async_runtime::spawn_blocking(move || {
+        inspect_service.extract_plate_mesh(Path::new(&file_path), plate_id, &options)
+    })
+    .await
+    .map_err(|e| ConverterError::Io(std::io::Error::other(e.to_string())))?
 }
 
 #[tauri::command]
-pub fn convert_3mf_file(
+pub async fn convert_3mf_file(
     state: State<'_, AppContainer>,
     file_path: String,
     options: ConversionOptions,
 ) -> Result<ConversionResult, ConverterError> {
-    state
-        .convert_service
-        .convert_file(Path::new(&file_path), &options)
+    let convert_service = Arc::clone(&state.convert_service);
+    tauri::async_runtime::spawn_blocking(move || {
+        convert_service.convert_file(Path::new(&file_path), &options)
+    })
+    .await
+    .map_err(|e| ConverterError::Io(std::io::Error::other(e.to_string())))?
 }
 
 #[tauri::command]
-pub fn convert_3mf_batch(
+pub async fn convert_3mf_batch(
     state: State<'_, AppContainer>,
     file_paths: Vec<String>,
     options: ConversionOptions,
 ) -> Result<Vec<ConversionResult>, ConverterError> {
-    let mut results = Vec::with_capacity(file_paths.len());
-    for p in file_paths {
-        results.push(
-            state
-                .convert_service
-                .convert_file(Path::new(&p), &options)?,
-        );
-    }
-    Ok(results)
+    let convert_service = Arc::clone(&state.convert_service);
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut results = Vec::with_capacity(file_paths.len());
+        for p in file_paths {
+            results.push(convert_service.convert_file(Path::new(&p), &options)?);
+        }
+        Ok(results)
+    })
+    .await
+    .map_err(|e| ConverterError::Io(std::io::Error::other(e.to_string())))?
 }
 
 #[tauri::command]

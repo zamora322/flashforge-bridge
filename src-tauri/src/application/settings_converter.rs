@@ -121,6 +121,16 @@ const DESIGNER_FILAMENT_TEMP_KEYS: &[&str] = &[
     "eng_plate_temp_initial_layer",
 ];
 
+const ORCA_MACHINE_OVERRIDE_KEYS: &[&str] = &[
+    "before_layer_change_gcode",
+    "machine_max_acceleration_extruding",
+    "machine_max_acceleration_travel",
+    "machine_max_acceleration_x",
+    "machine_max_acceleration_y",
+    "printable_area",
+    "printable_height",
+];
+
 /// Transformador de `Metadata/project_settings.config` aplicando perfiles de Flashforge Creator 5.
 pub struct Creator5SettingsTransformer<R: ProfileRepository> {
     repo: std::sync::Arc<R>,
@@ -195,6 +205,125 @@ impl<R: ProfileRepository> Creator5SettingsTransformer<R> {
                 Value::Array(arr) => arr.first().and_then(Self::value_as_string).map(Value::String),
                 _ => Self::value_as_string(src_val).map(Value::String),
             },
+        }
+    }
+
+    fn normalize_process_value(key: &str, val: Value) -> Value {
+        if key == "ensure_vertical_shell_thickness" {
+            let raw = Self::value_as_string(&val).unwrap_or_default();
+            let mapped = match raw.trim().to_ascii_lowercase().as_str() {
+                "enabled" | "1" | "true" | "all" | "ensure_all" => "ensure_all",
+                "disabled" | "0" | "false" | "none" => "none",
+                "ensure_critical_only" | "critical_only" => "ensure_critical_only",
+                "ensure_moderate" | "moderate" => "ensure_moderate",
+                _ => "ensure_all",
+            };
+            return Value::String(mapped.to_string());
+        }
+        val
+    }
+
+    fn has_g92_e0(gcode: &str) -> bool {
+        let upper = gcode.to_ascii_uppercase();
+        upper.lines().any(|line| {
+            let code_part = line.split(';').next().unwrap_or("").trim();
+            let mut tokens = code_part.split_whitespace();
+            matches!((tokens.next(), tokens.next()), (Some("G92"), Some("E0")))
+        })
+    }
+
+    fn ensure_relative_e_reset_gcode(out: &mut Map<String, Value>) {
+        let is_rel_e = out
+            .get("use_relative_e_distances")
+            .and_then(Self::value_as_string)
+            .map(|s| {
+                let t = s.trim();
+                t == "1" || t.eq_ignore_ascii_case("true")
+            })
+            .unwrap_or(false);
+        if !is_rel_e {
+            return;
+        }
+
+        let before = out
+            .get("before_layer_change_gcode")
+            .and_then(Self::value_as_string)
+            .unwrap_or_default();
+        let after = out
+            .get("layer_change_gcode")
+            .and_then(Self::value_as_string)
+            .unwrap_or_default();
+
+        if Self::has_g92_e0(&before) || Self::has_g92_e0(&after) {
+            return;
+        }
+
+        let updated = if let Some(rest) = before.strip_prefix(";BEFORE_LAYER_CHANGE\n") {
+            format!(";BEFORE_LAYER_CHANGE\nG92 E0\n{rest}")
+        } else if before.trim().is_empty() {
+            "G92 E0".to_string()
+        } else {
+            format!("{before}\nG92 E0")
+        };
+        out.insert("before_layer_change_gcode".to_string(), Value::String(updated));
+    }
+
+    fn sanitize_project_schema(out: &mut Map<String, Value>) {
+        if let Some(Value::Array(arr)) = out.get("nozzle_type").cloned() {
+            let scalar = arr
+                .first()
+                .cloned()
+                .unwrap_or_else(|| Value::String("hardened_steel".to_string()));
+            out.insert("nozzle_type".to_string(), scalar);
+        }
+
+        if let Some(Value::Array(arr)) = out.get("nozzle_volume").cloned() {
+            let scalar = arr
+                .first()
+                .cloned()
+                .unwrap_or_else(|| Value::String("0".to_string()));
+            out.insert("nozzle_volume".to_string(), scalar);
+        }
+
+        if let Some(Value::String(s)) = out.get("post_process").cloned() {
+            let list = if s.trim().is_empty() {
+                Vec::new()
+            } else {
+                vec![Value::String(s)]
+            };
+            out.insert("post_process".to_string(), Value::Array(list));
+        }
+
+        if let Some(Value::Array(arr)) = out.get("filament_diameter").cloned() {
+            let normalized: Vec<Value> = arr
+                .into_iter()
+                .map(|_| Value::String("1.75".to_string()))
+                .collect();
+            out.insert("filament_diameter".to_string(), Value::Array(normalized));
+        }
+
+        for key in [
+            "extruder_variant_list",
+            "printer_extruder_id",
+            "printer_extruder_variant",
+        ] {
+            if let Some(Value::Array(arr)) = out.get(key).cloned() {
+                if arr.len() > 1 {
+                    out.insert(key.to_string(), Value::Array(vec![arr[0].clone()]));
+                }
+            }
+        }
+
+        for obsolete_key in [
+            "is_custom_defined",
+            "z_lift_type",
+            "host_type",
+            "printhost_authorization_type",
+            "printhost_ssl_ignore_revoke",
+            "bed_type",
+            "filament_id",
+        ] {
+            out.remove(obsolete_key);
         }
     }
 }
@@ -311,8 +440,11 @@ impl<R: ProfileRepository> SettingsTransformer for Creator5SettingsTransformer<R
         for (k, v) in &machine {
             out.insert(k.clone(), v.clone());
         }
+        Self::ensure_relative_e_reset_gcode(&mut out);
+
         for (k, v) in &process.settings {
-            out.insert(k.clone(), v.clone());
+            let normalized = Self::normalize_process_value(k, v.clone());
+            out.insert(k.clone(), normalized);
         }
 
         // 2. Preservar ajustes del diseniador (proceso) y registrar diff respecto al perfil base
@@ -332,11 +464,15 @@ impl<R: ProfileRepository> SettingsTransformer for Creator5SettingsTransformer<R
                 }
             }
             if let Some(coerced) = Self::coerce_scalar_for_target(src_val, out.get(key)) {
-                let base_val = process.settings.get(key);
-                if base_val != Some(&coerced) {
+                let normalized = Self::normalize_process_value(key, coerced);
+                let base_val = process
+                    .settings
+                    .get(key)
+                    .map(|v| Self::normalize_process_value(key, v.clone()));
+                if base_val.as_ref() != Some(&normalized) {
                     process_diffs.insert(key.to_string());
                 }
-                out.insert(key.to_string(), coerced);
+                out.insert(key.to_string(), normalized);
                 preserved_count += 1;
             }
         }
@@ -410,8 +546,8 @@ impl<R: ProfileRepository> SettingsTransformer for Creator5SettingsTransformer<R
         out.insert(
             "filament_map".to_string(),
             Value::Array(if printer_spec.physical_extruders > 1 {
-                (1..=slot_count)
-                    .map(|i| Value::String(i.to_string()))
+                (0..slot_count)
+                    .map(|i| Value::String(((i % printer_spec.physical_extruders) + 1).to_string()))
                     .collect()
             } else {
                 vec![Value::String("1".to_string()); slot_count]
@@ -459,7 +595,7 @@ impl<R: ProfileRepository> SettingsTransformer for Creator5SettingsTransformer<R
             "name".to_string(),
             Value::String("project_settings".to_string()),
         );
-        out.insert("version".to_string(), Value::String("2.3.2".to_string()));
+        out.insert("version".to_string(), Value::String("2.3.0".to_string()));
         out.insert(
             "curr_bed_type".to_string(),
             Value::String(options.bed_type.as_slicer_name().to_string()),
@@ -481,6 +617,14 @@ impl<R: ProfileRepository> SettingsTransformer for Creator5SettingsTransformer<R
             Value::Array(Vec::new()),
         );
 
+        Self::sanitize_project_schema(&mut out);
+
+        let machine_diffs: BTreeSet<String> = ORCA_MACHINE_OVERRIDE_KEYS
+            .iter()
+            .filter(|k| out.contains_key(**k))
+            .map(|k| (*k).to_string())
+            .collect();
+
         let mut diff_entries = Vec::with_capacity(slot_count + 2);
         diff_entries.push(Value::String(
             process_diffs.into_iter().collect::<Vec<_>>().join(";"),
@@ -488,7 +632,9 @@ impl<R: ProfileRepository> SettingsTransformer for Creator5SettingsTransformer<R
         for set in filament_diffs {
             diff_entries.push(Value::String(set.into_iter().collect::<Vec<_>>().join(";")));
         }
-        diff_entries.push(Value::String(String::new()));
+        diff_entries.push(Value::String(
+            machine_diffs.into_iter().collect::<Vec<_>>().join(";"),
+        ));
         out.insert(
             "different_settings_to_system".to_string(),
             Value::Array(diff_entries),

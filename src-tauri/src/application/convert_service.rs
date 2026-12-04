@@ -115,12 +115,12 @@ where
         let json_bytes = serde_json::to_vec_pretty(&transformed.config)?;
         entries.insert("Metadata/project_settings.config".to_string(), json_bytes);
 
-        // Reescribir 3D/3dmodel.model (Application y espaciado entre placas)
-        let model_bytes = entries
-            .get("3D/3dmodel.model")
-            .ok_or_else(|| ConverterError::InvalidThreeMf("Falta 3D/3dmodel.model".into()))?;
+        // Reescribir 3D/3dmodel.model (Application, centrado por placa y espaciado)
+        if !entries.contains_key("3D/3dmodel.model") {
+            return Err(ConverterError::InvalidThreeMf("Falta 3D/3dmodel.model".into()));
+        }
         let (new_model_bytes, recentered) = self.xml_transformer.rewrite_3dmodel_xml(
-            model_bytes,
+            &entries,
             source_bed,
             &target_spec,
             options.recenter_if_different_bed,

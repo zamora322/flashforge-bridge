@@ -181,47 +181,109 @@ impl EmbeddedProfileRepository {
         Ok(Self { bundles })
     }
 
-    fn normalize_material_candidates(material_type: &str, source_profile_name: &str) -> Vec<&'static str> {
+    fn normalize_material_candidates(
+        material_type: &str,
+        source_profile_name: &str,
+        brand: FilamentBrand,
+    ) -> Vec<&'static str> {
         let combined = format!("{} {}", material_type, source_profile_name).to_uppercase();
         if combined.contains("PLA-CF") || combined.contains("PLA CF") {
             vec!["PLA-CF", "PLA"]
-        } else if combined.contains("SILK") {
-            vec!["PLA Silk", "PLA"]
-        } else if combined.contains("MATTE") {
-            vec!["PLA Matte", "PLA"]
-        } else if combined.contains("HS PLA") || combined.contains("HIGH SPEED PLA") {
-            vec!["HS PLA", "PLA"]
         } else if combined.contains("PETG-CF") || combined.contains("PETG CF") {
             vec!["PETG-CF", "PETG"]
-        } else if combined.contains("HS PETG") || combined.contains("PETG HF") {
-            vec!["HS PETG", "PETG"]
-        } else if combined.contains("PETG") {
-            vec!["PETG"]
         } else if combined.contains("ABS-GF") {
             vec!["ABS-GF", "ABS"]
-        } else if combined.contains("ABS") {
-            vec!["ABS"]
         } else if combined.contains("ASA-CF") {
             vec!["ASA-CF", "ASA"]
-        } else if combined.contains("ASA") {
-            vec!["ASA"]
-        } else if combined.contains("TPU") {
-            vec!["TPU-95A", "TPU"]
         } else if combined.contains("PAHT-CF") || combined.contains("PAHT") {
             vec!["PAHT-CF", "PA-CF"]
         } else if combined.contains("PA-CF") || combined.contains("PA6-CF") || combined.contains("NYLON") {
             vec!["PA-CF", "PA"]
         } else if combined.contains("PET-CF") {
             vec!["PET-CF", "PETG-CF"]
+        } else if combined.contains("PETG") {
+            if brand == FilamentBrand::Flashforge
+                && (combined.contains("HS PETG") || combined.contains("PETG HF"))
+            {
+                vec!["HS PETG", "PETG"]
+            } else {
+                vec!["PETG"]
+            }
+        } else if combined.contains("ABS") {
+            vec!["ABS"]
+        } else if combined.contains("ASA") {
+            vec!["ASA"]
+        } else if combined.contains("TPU") {
+            vec!["TPU-95A", "TPU"]
         } else if combined.contains("HIPS") {
             vec!["HIPS", "ABS"]
         } else if combined.contains("PVA") {
             vec!["PVA", "PLA"]
         } else if combined.contains("PC") {
             vec!["PC", "ASA", "ABS"]
+        } else if brand == FilamentBrand::Flashforge {
+            if combined.contains("SILK") {
+                vec!["PLA Silk", "PLA"]
+            } else if combined.contains("MATTE") {
+                vec!["PLA Matte", "PLA"]
+            } else if combined.contains("HS PLA") || combined.contains("HIGH SPEED PLA") {
+                vec!["HS PLA", "PLA"]
+            } else {
+                vec!["PLA"]
+            }
         } else {
             vec!["PLA"]
         }
+    }
+
+    fn pick_best_filament_match<'a, I>(
+        candidates: &[&'static str],
+        pool: I,
+    ) -> Option<&'a ResolvedFilamentProfileWithNozzles>
+    where
+        I: Iterator<Item = &'a ResolvedFilamentProfileWithNozzles> + Clone,
+    {
+        const VARIANT_TOKENS: &[&str] = &[
+            " HS ",
+            " SILK",
+            " MATTE",
+            "-CF",
+            "-GF",
+            " PRO",
+            " GALAXY",
+            " METAL",
+            " LUMINOUS",
+            " SPARKLE",
+            " LW",
+            " COLOR",
+            " TRANSPARENT",
+        ];
+
+        for candidate in candidates {
+            let cand_upper = candidate.to_uppercase();
+            let cand_is_base = !VARIANT_TOKENS.iter().any(|t| cand_upper.contains(t.trim()));
+            let best = pool
+                .clone()
+                .filter(|f| {
+                    f.profile.id.to_uppercase().contains(&cand_upper)
+                        || f.profile.material_type.to_uppercase() == cand_upper
+                })
+                .min_by_key(|f| {
+                    let id_upper = format!(" {} ", f.profile.id.to_uppercase());
+                    let penalty: usize = if cand_is_base
+                        && VARIANT_TOKENS.iter().any(|t| id_upper.contains(t))
+                    {
+                        100
+                    } else {
+                        0
+                    };
+                    (penalty, f.profile.id.len())
+                });
+            if best.is_some() {
+                return best;
+            }
+        }
+        None
     }
 }
 
@@ -324,75 +386,60 @@ impl ProfileRepository for EmbeddedProfileRepository {
             .get(printer_id)
             .ok_or_else(|| ConverterError::ProfileNotFound(format!("Impresora '{printer_id}'")))?;
 
-        let candidates = Self::normalize_material_candidates(material_type, source_profile_name);
+        let candidates =
+            Self::normalize_material_candidates(material_type, source_profile_name, brand);
         let nozzle_str = nozzle.to_string();
 
-        // Buscar primero coincidencia exacta en marca + boquilla + subtipo de material
-        for candidate in &candidates {
-            let cand_upper = candidate.to_uppercase();
-            if let Some(found) = bundle.filaments.iter().find(|f| {
-                f.profile.brand == brand
-                    && f.nozzles.contains(&nozzle_str)
-                    && (f.profile.id.to_uppercase().contains(&cand_upper)
-                        || f.profile.material_type.to_uppercase() == cand_upper)
-            }) {
-                return Ok(found.profile.clone());
-            }
+        // Buscar primero coincidencia mejor puntuada en marca + boquilla + subtipo de material
+        if let Some(found) = Self::pick_best_filament_match(
+            &candidates,
+            bundle
+                .filaments
+                .iter()
+                .filter(|f| f.profile.brand == brand && f.nozzles.contains(&nozzle_str)),
+        ) {
+            return Ok(found.profile.clone());
         }
 
         // Fallback en la marca preferida ignorando boquilla (ej. AD5M 0.25 con perfiles generales)
-        for candidate in &candidates {
-            let cand_upper = candidate.to_uppercase();
-            if let Some(found) = bundle.filaments.iter().find(|f| {
-                f.profile.brand == brand
-                    && (f.profile.id.to_uppercase().contains(&cand_upper)
-                        || f.profile.material_type.to_uppercase() == cand_upper)
-            }) {
-                return Ok(found.profile.clone());
-            }
+        if let Some(found) = Self::pick_best_filament_match(
+            &candidates,
+            bundle.filaments.iter().filter(|f| f.profile.brand == brand),
+        ) {
+            return Ok(found.profile.clone());
         }
 
         // Fallback en la otra marca (por si un material especial solo existe en Generic o Flashforge)
-        for candidate in &candidates {
-            let cand_upper = candidate.to_uppercase();
-            if let Some(found) = bundle.filaments.iter().find(|f| {
-                f.nozzles.contains(&nozzle_str)
-                    && (f.profile.id.to_uppercase().contains(&cand_upper)
-                        || f.profile.material_type.to_uppercase() == cand_upper)
-            }) {
-                return Ok(found.profile.clone());
-            }
+        if let Some(found) = Self::pick_best_filament_match(
+            &candidates,
+            bundle
+                .filaments
+                .iter()
+                .filter(|f| f.nozzles.contains(&nozzle_str)),
+        ) {
+            return Ok(found.profile.clone());
         }
 
-        // Fallback final a PLA de la marca o cualquier PLA
-        bundle
-            .filaments
-            .iter()
-            .find(|f| {
-                f.profile.brand == brand
-                    && f.nozzles.contains(&nozzle_str)
-                    && f.profile.material_type.eq_ignore_ascii_case("PLA")
-            })
-            .or_else(|| {
-                bundle
-                    .filaments
-                    .iter()
-                    .find(|f| {
-                        f.profile.brand == brand
-                            && f.profile.material_type.eq_ignore_ascii_case("PLA")
-                    })
-            })
-            .or_else(|| {
-                bundle
-                    .filaments
-                    .iter()
-                    .find(|f| f.profile.material_type.eq_ignore_ascii_case("PLA"))
-            })
-            .map(|f| f.profile.clone())
-            .ok_or_else(|| {
-                ConverterError::ProfileNotFound(format!(
-                    "Filamento '{material_type}' para '{printer_id}'"
-                ))
-            })
+        // Fallback final a PLA base de la marca o cualquier PLA base
+        Self::pick_best_filament_match(
+            &["PLA"],
+            bundle
+                .filaments
+                .iter()
+                .filter(|f| f.profile.brand == brand && f.nozzles.contains(&nozzle_str)),
+        )
+        .or_else(|| {
+            Self::pick_best_filament_match(
+                &["PLA"],
+                bundle.filaments.iter().filter(|f| f.profile.brand == brand),
+            )
+        })
+        .or_else(|| Self::pick_best_filament_match(&["PLA"], bundle.filaments.iter()))
+        .map(|f| f.profile.clone())
+        .ok_or_else(|| {
+            ConverterError::ProfileNotFound(format!(
+                "Filamento '{material_type}' para '{printer_id}'"
+            ))
+        })
     }
 }

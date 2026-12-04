@@ -67,7 +67,7 @@
     "filamentBrandGeneric": "Generic (Flashforge)",
     "filamentBrandFlashforge": "Flashforge Official",
     "recenterLabel": "Recenter bed",
-    "recenterHint": "If sourced from A1 mini or another bed size",
+    "recenterHint": "Centers each plate's object group on the target bed",
     "colorsHeading": "Colors & filaments ({{count}})",
     "filamentChangeBadge": "Filament swap active",
     "singleExtruderBadge": "Single extruder",
@@ -114,5 +114,13 @@
     "removeCustomTooltip": "Remove imported language",
     "importSuccess": "Language \"{{name}}\" loaded successfully.",
     "importErrorInvalid": "Invalid language file. It must be a JSON containing _meta.code, _meta.nativeName, and translation keys."
+  },
+  "busy": {
+    "analyzingTitle": "Analyzing .3mf file...",
+    "analyzingMultipleTitle": "Analyzing .3mf files...",
+    "convertingTitle": "Converting for {{printer}}...",
+    "updatingTitle": "Updating profiles and dimensions...",
+    "progressStep": "{{current}} of {{total}}",
+    "pleaseWait": "Processing in the background, please wait..."
   }
 }

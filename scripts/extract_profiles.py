@@ -199,7 +199,14 @@ def extract_machines(cfg: dict[str, Any], target_dir: Path) -> list[dict[str, An
         cleaned["printer_model"] = cfg["printer_name"]
         cleaned["printer_settings_id"] = profile_name
         cleaned["print_compatible_printers"] = [profile_name]
-        cleaned["version"] = "2.3.2"
+        cleaned["version"] = "2.3.0"
+        if isinstance(cleaned.get("nozzle_type"), list):
+            cleaned["nozzle_type"] = str(cleaned["nozzle_type"][0]) if cleaned["nozzle_type"] else "hardened_steel"
+        if isinstance(cleaned.get("nozzle_volume"), list):
+            cleaned["nozzle_volume"] = str(cleaned["nozzle_volume"][0]) if cleaned["nozzle_volume"] else "0"
+        for desc_key in ("extruder_variant_list", "printer_extruder_id", "printer_extruder_variant"):
+            if isinstance(cleaned.get(desc_key), list) and len(cleaned[desc_key]) > 1:
+                cleaned[desc_key] = [cleaned[desc_key][0]]
 
         out_path = machines_dir / f"{nozzle}.json"
         out_path.write_text(json.dumps(cleaned, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -321,6 +328,7 @@ def extract_filaments(cfg: dict[str, Any], target_dir: Path) -> list[dict[str, A
         cleaned = strip_meta(resolved)
         cleaned["filament_settings_id"] = [stem]
         cleaned["filament_ids"] = [setting_id]
+        cleaned["filament_diameter"] = ["1.75"]
 
         file_name = f"{sanitize_filename(stem)}.json"
         out_path = fil_out_dir / file_name
@@ -362,7 +370,7 @@ def extract_printer(cfg: dict[str, Any]) -> None:
         "physical_extruders": cfg["physical_extruders"],
         "min_filament_slots": cfg["min_filament_slots"],
         "supports_multi_color_hardware": cfg["supports_multi_color_hardware"],
-        "plate_spacing_mm": cfg["plate_spacing_mm"],
+        "plate_spacing_mm": round(cfg["bed_width"] * 1.2, 2),
         "slicer_version": "2.3.2",
         "nozzles": cfg["nozzles"],
         "machines": machines,

@@ -11,7 +11,7 @@
   "physical_extruders": 1,
   "min_filament_slots": 1,
   "supports_multi_color_hardware": false,
-  "plate_spacing_mm": 270.0,
+  "plate_spacing_mm": 264.0,
   "slicer_version": "2.3.2",
   "nozzles": [
     "0.25",

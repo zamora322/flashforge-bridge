@@ -5,11 +5,13 @@ import { FileQueuePanel } from "../organisms/FileQueuePanel";
 import { InspectorPanel } from "../organisms/InspectorPanel";
 import { PlateSelectorStrip } from "../organisms/PlateSelectorStrip";
 import { DropZone } from "../molecules/DropZone";
+import { BusyOverlay } from "../molecules/BusyOverlay";
 import { CameraControlBar } from "../molecules/CameraControlBar";
 import { WarningBanner } from "../molecules/WarningBanner";
 import { AppLogo } from "../atoms/AppLogo";
 import { Spinner } from "../atoms/Spinner";
 import type {
+  BusyState,
   CameraPreset,
   ConversionOptions,
   PlateMeshPayload,
@@ -29,7 +31,7 @@ interface ConverterWorkspaceTemplateProps {
   activePlateId: number;
   meshPayload: PlateMeshPayload | null;
   initializingCatalog: boolean;
-  loadingFiles: boolean;
+  busyState: BusyState | null;
   loadingMesh: boolean;
   isBatchConverting: boolean;
   isDragging: boolean;
@@ -64,7 +66,7 @@ export const ConverterWorkspaceTemplate: React.FC<
   activePlateId,
   meshPayload,
   initializingCatalog,
-  loadingFiles,
+  busyState,
   loadingMesh,
   isBatchConverting,
   isDragging,
@@ -204,13 +206,6 @@ export const ConverterWorkspaceTemplate: React.FC<
             )}
 
             <DropZone isDragging={isDragging} onSelectFiles={onAddFiles} />
-
-            {loadingFiles && (
-              <div className="mt-5 flex items-center justify-center gap-2 text-xs text-[#94a3b8]">
-                <Spinner size="sm" ariaLabel={t("viewport.loadingAria")} />
-                {t("app.analyzingFile")}
-              </div>
-            )}
           </div>
         </main>
       ) : (
@@ -296,6 +291,22 @@ export const ConverterWorkspaceTemplate: React.FC<
           )}
         </div>
       )}
+
+      <BusyOverlay
+        busy={busyState}
+        stepLabel={
+          busyState &&
+          typeof busyState.total === "number" &&
+          busyState.total > 1 &&
+          typeof busyState.current === "number"
+            ? t("busy.progressStep", {
+                current: busyState.current,
+                total: busyState.total,
+              })
+            : undefined
+        }
+        ariaLabel={t("viewport.loadingAria")}
+      />
     </div>
   );
 };

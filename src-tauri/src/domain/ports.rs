@@ -68,7 +68,7 @@ pub trait SettingsTransformer: Send + Sync {
 pub trait XmlModelTransformer: Send + Sync {
     fn rewrite_3dmodel_xml(
         &self,
-        xml_bytes: &[u8],
+        entries: &BTreeMap<String, Vec<u8>>,
         source_bed: BedBounds,
         target_spec: &PrinterProfileSpec,
         recenter_if_different_bed: bool,

@@ -1,12 +1,15 @@
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Cursor;
 
-use quick_xml::events::{BytesEnd, BytesStart, BytesText, Event};
+use quick_xml::events::{BytesStart, BytesText, Event};
 use quick_xml::{Reader, Writer};
 
 use crate::domain::errors::ConverterError;
 use crate::domain::models::{BedBounds, PrinterProfileSpec};
 use crate::domain::ports::XmlModelTransformer;
-use crate::infrastructure::xml_parser::{Matrix3mf, QuickXmlPlateExtractor};
+use crate::infrastructure::xml_parser::{
+    Matrix3mf, Parsed3dModel, ParsedModelSettings, QuickXmlPlateExtractor,
+};
 
 /// Reescritor de XML (`3D/3dmodel.model` y `Metadata/model_settings.config`) preservando namespaces y geometrias.
 pub struct QuickXmlModelTransformer;
@@ -21,66 +24,240 @@ impl QuickXmlModelTransformer {
         None
     }
 
-    fn remap_item_transform(
-        raw_transform: Option<&str>,
-        application: &str,
+    fn build_plate_groups(
+        parsed_info: &Parsed3dModel,
+        model_settings: Option<&ParsedModelSettings>,
+        source_bed: BedBounds,
+        source_spacing_x: f64,
+        source_spacing_y: f64,
+    ) -> Vec<Vec<(String, usize)>> {
+        let mut groups: Vec<Vec<(String, usize)>> = Vec::new();
+        let mut assigned: HashSet<(String, usize)> = HashSet::new();
+
+        if let Some(ms) = model_settings {
+            for pm in &ms.plates {
+                let mut plate_items = Vec::new();
+                for (oid, inst_idx) in &pm.instances {
+                    let exists = parsed_info
+                        .build_items
+                        .iter()
+                        .any(|b| &b.object_id == oid && b.instance_index == *inst_idx)
+                        || parsed_info.build_items.iter().any(|b| &b.object_id == oid);
+                    if exists && assigned.insert((oid.clone(), *inst_idx)) {
+                        plate_items.push((oid.clone(), *inst_idx));
+                    }
+                }
+                if !plate_items.is_empty() {
+                    groups.push(plate_items);
+                }
+            }
+        }
+
+        let mut leftover_by_slot: BTreeMap<(i32, i32), Vec<(String, usize)>> = BTreeMap::new();
+        for item in &parsed_info.build_items {
+            let key = (item.object_id.clone(), item.instance_index);
+            if assigned.contains(&key) {
+                continue;
+            }
+            let col = ((item.transform.m[9] - source_bed.center_x()) / source_spacing_x).round()
+                as i32;
+            let row = ((item.transform.m[10] - source_bed.center_y()) / source_spacing_y).round()
+                as i32;
+            leftover_by_slot.entry((col, row)).or_default().push(key);
+        }
+
+        for (_, slot_items) in leftover_by_slot {
+            groups.push(slot_items);
+        }
+
+        groups
+    }
+
+    fn compute_item_deltas(
+        entries: &BTreeMap<String, Vec<u8>>,
+        parsed_info: &Parsed3dModel,
         source_bed: BedBounds,
         target_spec: &PrinterProfileSpec,
         recenter_if_different_bed: bool,
-    ) -> (String, bool) {
-        let mut mat = Matrix3mf::parse(raw_transform);
-        let source_spacing =
-            QuickXmlPlateExtractor::detect_source_plate_spacing(application, source_bed.width());
+    ) -> Result<(HashMap<(String, usize), (f64, f64)>, bool), ConverterError> {
+        let model_settings = entries
+            .get("Metadata/model_settings.config")
+            .map(|b| QuickXmlPlateExtractor::parse_model_settings(b))
+            .transpose()?;
+        let object_cache = QuickXmlPlateExtractor::load_object_files_cache(entries)?;
 
-        let tx = mat.m[9];
-        let ty = mat.m[10];
+        let source_spacing_x = QuickXmlPlateExtractor::detect_source_plate_spacing(
+            &parsed_info.application,
+            source_bed.width(),
+        );
+        let source_spacing_y = QuickXmlPlateExtractor::detect_source_plate_spacing(
+            &parsed_info.application,
+            source_bed.depth(),
+        );
 
-        let src_cx = source_bed.center_x();
-        let src_cy = source_bed.center_y();
+        let plate_groups = Self::build_plate_groups(
+            parsed_info,
+            model_settings.as_ref(),
+            source_bed,
+            source_spacing_x,
+            source_spacing_y,
+        );
+
+        let cols = ((plate_groups.len() as f64).sqrt().ceil() as i32).max(1);
+        let mut used_slots: HashSet<(i32, i32)> = HashSet::new();
+        let mut item_deltas: HashMap<(String, usize), (f64, f64)> = HashMap::new();
+        let mut did_recenter = false;
+
+        let target_spacing_x = target_spec.plate_spacing_mm;
+        let target_spacing_y = target_spec.bed_depth * 1.2;
         let dst_cx = target_spec.bed_origin_x + target_spec.bed_width / 2.0;
         let dst_cy = target_spec.bed_origin_y + target_spec.bed_depth / 2.0;
-
-        let col = ((tx - src_cx) / source_spacing).round();
-        let row = ((ty - src_cy) / source_spacing).round();
-
-        let local_x = tx - col * source_spacing;
-        let local_y = ty - row * source_spacing;
-
-        let different_size = (source_bed.width() - target_spec.bed_width).abs() > 0.5
-            || (source_bed.depth() - target_spec.bed_depth).abs() > 0.5;
         let different_origin = (source_bed.min_x - target_spec.bed_origin_x).abs() > 0.5
             || (source_bed.min_y - target_spec.bed_origin_y).abs() > 0.5;
 
-        let should_remap_center = different_origin || (recenter_if_different_bed && different_size);
+        for group in &plate_groups {
+            let (bbox_cx, bbox_cy) = if let Some((min_p, max_p)) =
+                QuickXmlPlateExtractor::compute_plate_world_bounds(
+                    parsed_info,
+                    model_settings.as_ref(),
+                    &object_cache,
+                    group,
+                ) {
+                (
+                    (min_p[0] + max_p[0]) / 2.0,
+                    (min_p[1] + max_p[1]) / 2.0,
+                )
+            } else {
+                let mut sum_x = 0.0;
+                let mut sum_y = 0.0;
+                let mut count = 0usize;
+                for (oid, inst_idx) in group {
+                    if let Some(it) = parsed_info
+                        .build_items
+                        .iter()
+                        .find(|b| &b.object_id == oid && b.instance_index == *inst_idx)
+                        .or_else(|| parsed_info.build_items.iter().find(|b| &b.object_id == oid))
+                    {
+                        sum_x += it.transform.m[9];
+                        sum_y += it.transform.m[10];
+                        count += 1;
+                    }
+                }
+                if count > 0 {
+                    (sum_x / count as f64, sum_y / count as f64)
+                } else {
+                    (source_bed.center_x(), source_bed.center_y())
+                }
+            };
 
-        if should_remap_center {
-            let rel_x = local_x - src_cx;
-            let rel_y = local_y - src_cy;
-            mat.m[9] = dst_cx + rel_x + col * target_spec.plate_spacing_mm;
-            mat.m[10] = dst_cy + rel_y + row * target_spec.plate_spacing_mm;
-        } else {
-            mat.m[9] = local_x + col * target_spec.plate_spacing_mm;
-            mat.m[10] = local_y + row * target_spec.plate_spacing_mm;
+            let mut col = ((bbox_cx - source_bed.center_x()) / source_spacing_x).round() as i32;
+            let mut row = ((bbox_cy - source_bed.center_y()) / source_spacing_y).round() as i32;
+
+            if used_slots.contains(&(col, row)) {
+                let mut idx = 0i32;
+                loop {
+                    let cand = (idx % cols, -(idx / cols));
+                    if !used_slots.contains(&cand) {
+                        col = cand.0;
+                        row = cand.1;
+                        break;
+                    }
+                    idx += 1;
+                }
+            }
+            used_slots.insert((col, row));
+
+            let target_cx = dst_cx + (col as f64) * target_spacing_x;
+            let target_cy = dst_cy + (row as f64) * target_spacing_y;
+
+            let (dx, dy) = if recenter_if_different_bed {
+                let dx = target_cx - bbox_cx;
+                let dy = target_cy - bbox_cy;
+                if dx.abs() > 0.05 || dy.abs() > 0.05 {
+                    did_recenter = true;
+                }
+                (dx, dy)
+            } else if different_origin {
+                let src_plate_cx = source_bed.center_x() + (col as f64) * source_spacing_x;
+                let src_plate_cy = source_bed.center_y() + (row as f64) * source_spacing_y;
+                did_recenter = true;
+                (target_cx - src_plate_cx, target_cy - src_plate_cy)
+            } else {
+                (
+                    (col as f64) * (target_spacing_x - source_spacing_x),
+                    (row as f64) * (target_spacing_y - source_spacing_y),
+                )
+            };
+
+            for (oid, inst_idx) in group {
+                item_deltas.insert((oid.clone(), *inst_idx), (dx, dy));
+            }
         }
 
-        (mat.format(), should_remap_center)
+        Ok((item_deltas, did_recenter))
+    }
+
+    fn rewrite_item_element(
+        e: &BytesStart<'_>,
+        oid: &str,
+        delta: (f64, f64),
+    ) -> BytesStart<'static> {
+        let mut elem = BytesStart::new("item");
+        let mut has_transform = false;
+        let (dx, dy) = delta;
+
+        for attr in e.attributes().flatten() {
+            if attr.key.as_ref() == b"transform" {
+                has_transform = true;
+                let val_str = std::str::from_utf8(attr.value.as_ref()).ok();
+                let mut mat = Matrix3mf::parse(val_str);
+                mat.m[9] += dx;
+                mat.m[10] += dy;
+                let formatted = mat.format();
+                elem.push_attribute(("transform", formatted.as_str()));
+            } else {
+                elem.push_attribute((attr.key.as_ref(), attr.value.as_ref()));
+            }
+        }
+
+        if !has_transform && (dx.abs() > 1e-6 || dy.abs() > 1e-6) {
+            let mut mat = Matrix3mf::default();
+            mat.m[9] = dx;
+            mat.m[10] = dy;
+            let formatted = mat.format();
+            elem.push_attribute(("transform", formatted.as_str()));
+        }
+
+        let _ = oid;
+        elem.into_owned()
     }
 }
 
 impl XmlModelTransformer for QuickXmlModelTransformer {
     fn rewrite_3dmodel_xml(
         &self,
-        xml_bytes: &[u8],
+        entries: &BTreeMap<String, Vec<u8>>,
         source_bed: BedBounds,
         target_spec: &PrinterProfileSpec,
         recenter_if_different_bed: bool,
     ) -> Result<(Vec<u8>, bool), ConverterError> {
+        let xml_bytes = entries
+            .get("3D/3dmodel.model")
+            .ok_or_else(|| ConverterError::InvalidThreeMf("Falta 3D/3dmodel.model".into()))?;
         let parsed_info = QuickXmlPlateExtractor::parse_3dmodel(xml_bytes)?;
-        let mut reader = Reader::from_reader(xml_bytes);
+        let (item_deltas, did_recenter) = Self::compute_item_deltas(
+            entries,
+            &parsed_info,
+            source_bed,
+            target_spec,
+            recenter_if_different_bed,
+        )?;
+
+        let mut reader = Reader::from_reader(xml_bytes.as_slice());
         let mut writer = Writer::new(Cursor::new(Vec::with_capacity(xml_bytes.len() + 256)));
 
         let mut in_application_meta = false;
-        let mut did_recenter = false;
+        let mut instance_counters: HashMap<String, usize> = HashMap::new();
         let mut buf = Vec::new();
 
         loop {
@@ -95,38 +272,11 @@ impl XmlModelTransformer for QuickXmlModelTransformer {
                             .write_event(Event::Start(e.to_owned()))
                             .map_err(|err| ConverterError::Xml(err.to_string()))?;
                     } else if local.as_ref() == b"item" {
-                        let mut elem = BytesStart::new("item");
-                        let mut has_transform = false;
-                        for attr in e.attributes().flatten() {
-                            if attr.key.as_ref() == b"transform" {
-                                has_transform = true;
-                                let val_str = std::str::from_utf8(attr.value.as_ref()).ok();
-                                let (new_tr, rec) = Self::remap_item_transform(
-                                    val_str,
-                                    &parsed_info.application,
-                                    source_bed,
-                                    target_spec,
-                                    recenter_if_different_bed,
-                                );
-                                did_recenter |= rec;
-                                elem.push_attribute(("transform", new_tr.as_str()));
-                            } else {
-                                elem.push_attribute(attr);
-                            }
-                        }
-                        if !has_transform && recenter_if_different_bed {
-                            let (new_tr, rec) = Self::remap_item_transform(
-                                None,
-                                &parsed_info.application,
-                                source_bed,
-                                target_spec,
-                                recenter_if_different_bed,
-                            );
-                            if rec {
-                                did_recenter = true;
-                                elem.push_attribute(("transform", new_tr.as_str()));
-                            }
-                        }
+                        let oid = Self::get_attr(e, b"objectid").unwrap_or_default();
+                        let idx = *instance_counters.entry(oid.clone()).or_insert(0);
+                        instance_counters.insert(oid.clone(), idx + 1);
+                        let delta = item_deltas.get(&(oid.clone(), idx)).copied().unwrap_or((0.0, 0.0));
+                        let elem = Self::rewrite_item_element(e, &oid, delta);
                         writer
                             .write_event(Event::Start(elem))
                             .map_err(|err| ConverterError::Xml(err.to_string()))?;
@@ -138,38 +288,11 @@ impl XmlModelTransformer for QuickXmlModelTransformer {
                 }
                 Ok(Event::Empty(ref e)) => {
                     if e.local_name().as_ref() == b"item" {
-                        let mut elem = BytesStart::new("item");
-                        let mut has_transform = false;
-                        for attr in e.attributes().flatten() {
-                            if attr.key.as_ref() == b"transform" {
-                                has_transform = true;
-                                let val_str = std::str::from_utf8(attr.value.as_ref()).ok();
-                                let (new_tr, rec) = Self::remap_item_transform(
-                                    val_str,
-                                    &parsed_info.application,
-                                    source_bed,
-                                    target_spec,
-                                    recenter_if_different_bed,
-                                );
-                                did_recenter |= rec;
-                                elem.push_attribute(("transform", new_tr.as_str()));
-                            } else {
-                                elem.push_attribute(attr);
-                            }
-                        }
-                        if !has_transform && recenter_if_different_bed {
-                            let (new_tr, rec) = Self::remap_item_transform(
-                                None,
-                                &parsed_info.application,
-                                source_bed,
-                                target_spec,
-                                recenter_if_different_bed,
-                            );
-                            if rec {
-                                did_recenter = true;
-                                elem.push_attribute(("transform", new_tr.as_str()));
-                            }
-                        }
+                        let oid = Self::get_attr(e, b"objectid").unwrap_or_default();
+                        let idx = *instance_counters.entry(oid.clone()).or_insert(0);
+                        instance_counters.insert(oid.clone(), idx + 1);
+                        let delta = item_deltas.get(&(oid.clone(), idx)).copied().unwrap_or((0.0, 0.0));
+                        let elem = Self::rewrite_item_element(e, &oid, delta);
                         writer
                             .write_event(Event::Empty(elem))
                             .map_err(|err| ConverterError::Xml(err.to_string()))?;
@@ -182,7 +305,7 @@ impl XmlModelTransformer for QuickXmlModelTransformer {
                 Ok(Event::Text(ref e)) => {
                     if in_application_meta {
                         writer
-                            .write_event(Event::Text(BytesText::new("BambuStudio-2.3.2")))
+                            .write_event(Event::Text(BytesText::new("OrcaSlicer-2.3.0")))
                             .map_err(|err| ConverterError::Xml(err.to_string()))?;
                     } else {
                         writer
@@ -303,9 +426,7 @@ impl XmlModelTransformer for QuickXmlModelTransformer {
                         in_plate = false;
                     }
                     writer
-                        .write_event(Event::End(BytesEnd::new(
-                            std::str::from_utf8(e.name().as_ref()).unwrap_or("config"),
-                        )))
+                        .write_event(Event::End(e.to_owned()))
                         .map_err(|err| ConverterError::Xml(err.to_string()))?;
                 }
                 Ok(Event::Eof) => break,

@@ -143,3 +143,12 @@ export interface QueueItem {
   result?: ConversionResult;
   errorMessage?: string;
 }
+
+export interface BusyState {
+  kind: "inspecting" | "converting" | "refreshing";
+  title: string;
+  fileName?: string;
+  subtitle?: string;
+  current?: number;
+  total?: number;
+}

@@ -173,7 +173,7 @@ pub struct ParsedModelSettings {
 }
 
 #[derive(Debug, Clone)]
-struct ObjectMeshGeometry {
+pub(crate) struct ObjectMeshGeometry {
     vertices: Vec<[f64; 3]>,
     triangles: Vec<ParsedTriangle>,
     color_groups: HashMap<String, Vec<String>>,
@@ -185,8 +185,7 @@ pub struct QuickXmlPlateExtractor;
 impl QuickXmlPlateExtractor {
     pub fn detect_source_plate_spacing(application: &str, source_bed_width: f64) -> f64 {
         let app_lower = application.to_lowercase();
-        if app_lower.contains("orcaslicer")
-            || app_lower.contains("orca-flashforge")
+        if app_lower.contains("orca-flashforge")
             || app_lower.contains("flashstudio")
             || app_lower.contains("bambustudio-2.3")
         {
@@ -849,7 +848,7 @@ impl QuickXmlPlateExtractor {
         deduped
     }
 
-    fn load_object_files_cache(
+    pub(crate) fn load_object_files_cache(
         entries: &BTreeMap<String, Vec<u8>>,
     ) -> Result<HashMap<String, HashMap<String, ObjectMeshGeometry>>, ConverterError> {
         let mut cache = HashMap::new();
@@ -860,6 +859,85 @@ impl QuickXmlPlateExtractor {
             }
         }
         Ok(cache)
+    }
+
+    pub(crate) fn compute_plate_world_bounds(
+        parsed_model: &Parsed3dModel,
+        model_settings: Option<&ParsedModelSettings>,
+        object_cache: &HashMap<String, HashMap<String, ObjectMeshGeometry>>,
+        instances: &[(String, usize)],
+    ) -> Option<([f64; 3], [f64; 3])> {
+        let mut world_min = [f64::INFINITY; 3];
+        let mut world_max = [f64::NEG_INFINITY; 3];
+        let mut found = false;
+
+        let mut extend_verts =
+            |verts: &[[f64; 3]], apply_transform: &dyn Fn([f64; 3]) -> [f64; 3]| {
+                for &v in verts {
+                    let wp = apply_transform(v);
+                    for i in 0..3 {
+                        world_min[i] = world_min[i].min(wp[i]);
+                        world_max[i] = world_max[i].max(wp[i]);
+                    }
+                    found = true;
+                }
+            };
+
+        for (obj_id, inst_idx) in instances {
+            let Some(build_item) = parsed_model
+                .build_items
+                .iter()
+                .find(|it| &it.object_id == obj_id && it.instance_index == *inst_idx)
+                .or_else(|| parsed_model.build_items.iter().find(|it| &it.object_id == obj_id))
+            else {
+                continue;
+            };
+            let Some(res_obj) = parsed_model.resources.get(obj_id) else {
+                continue;
+            };
+            let obj_meta = model_settings.and_then(|ms| ms.objects.get(obj_id));
+
+            if res_obj.components.is_empty() && !res_obj.inline_vertices.is_empty() {
+                extend_verts(&res_obj.inline_vertices, &|v| build_item.transform.apply(v));
+                continue;
+            }
+
+            for comp in &res_obj.components {
+                let part_meta = obj_meta.and_then(|m| m.parts.get(&comp.object_id));
+                if let Some(pm) = part_meta {
+                    if is_non_printable_subtype(&pm.subtype) {
+                        continue;
+                    }
+                }
+                if comp.path.trim().is_empty() {
+                    if let Some(local_obj) = parsed_model.resources.get(&comp.object_id) {
+                        if !local_obj.inline_vertices.is_empty() {
+                            extend_verts(&local_obj.inline_vertices, &|v| {
+                                build_item.transform.apply(comp.transform.apply(v))
+                            });
+                        }
+                    }
+                    continue;
+                }
+                let norm_path = comp.path.trim_start_matches('/').to_string();
+                let Some(geom) = object_cache
+                    .get(&comp.path)
+                    .or_else(|| object_cache.get(&norm_path))
+                    .and_then(|m| m.get(&comp.object_id))
+                else {
+                    continue;
+                };
+                extend_verts(&geom.vertices, &|v| {
+                    build_item.transform.apply(comp.transform.apply(v))
+                });
+            }
+        }
+
+        if found && world_min[0].is_finite() {
+            Some((world_min, world_max))
+        } else {
+            None
+        }
     }
 
     fn resolve_color_hex(
@@ -890,8 +968,88 @@ impl QuickXmlPlateExtractor {
         recenter_if_different_bed: bool,
         build_geometry: bool,
     ) -> (Vec<MeshPartData>, PlateDimensions) {
-        let source_spacing =
+        let source_spacing_x =
             Self::detect_source_plate_spacing(&parsed_model.application, source_bed.width());
+        let source_spacing_y =
+            Self::detect_source_plate_spacing(&parsed_model.application, source_bed.depth());
+
+        if !build_geometry {
+            let Some((world_min, world_max)) = Self::compute_plate_world_bounds(
+                parsed_model,
+                model_settings,
+                object_cache,
+                instances,
+            ) else {
+                return (
+                    Vec::new(),
+                    PlateDimensions {
+                        width_mm: 0.0,
+                        depth_mm: 0.0,
+                        height_mm: 0.0,
+                        margin_x_mm: target_spec.bed_width / 2.0,
+                        margin_y_mm: target_spec.bed_depth / 2.0,
+                        fits_bed: true,
+                    },
+                );
+            };
+
+            let cx = (world_min[0] + world_max[0]) / 2.0;
+            let cy = (world_min[1] + world_max[1]) / 2.0;
+            let src_cx = source_bed.center_x();
+            let src_cy = source_bed.center_y();
+            let dst_cx = target_spec.bed_origin_x + target_spec.bed_width / 2.0;
+            let dst_cy = target_spec.bed_origin_y + target_spec.bed_depth / 2.0;
+
+            let col = ((cx - src_cx) / source_spacing_x).round();
+            let row = ((cy - src_cy) / source_spacing_y).round();
+            let different_origin = (source_bed.min_x - target_spec.bed_origin_x).abs() > 0.5
+                || (source_bed.min_y - target_spec.bed_origin_y).abs() > 0.5;
+
+            let (dx, dy) = if recenter_if_different_bed {
+                (dst_cx - cx, dst_cy - cy)
+            } else if different_origin {
+                (
+                    dst_cx - (col * source_spacing_x + src_cx),
+                    dst_cy - (row * source_spacing_y + src_cy),
+                )
+            } else {
+                (-col * source_spacing_x, -row * source_spacing_y)
+            };
+
+            let width_mm = (world_max[0] - world_min[0]).max(0.0);
+            let depth_mm = (world_max[1] - world_min[1]).max(0.0);
+            let height_mm = (world_max[2] - world_min[2]).max(0.0);
+
+            let local_min_x = world_min[0] + dx;
+            let local_max_x = world_max[0] + dx;
+            let local_min_y = world_min[1] + dy;
+            let local_max_y = world_max[1] + dy;
+
+            let bed_min_x = target_spec.bed_origin_x;
+            let bed_max_x = target_spec.bed_origin_x + target_spec.bed_width;
+            let bed_min_y = target_spec.bed_origin_y;
+            let bed_max_y = target_spec.bed_origin_y + target_spec.bed_depth;
+
+            let margin_x_mm = (local_min_x - bed_min_x).min(bed_max_x - local_max_x).max(0.0);
+            let margin_y_mm = (local_min_y - bed_min_y).min(bed_max_y - local_max_y).max(0.0);
+            let fits_bed = local_min_x >= bed_min_x - 0.5
+                && local_max_x <= bed_max_x + 0.5
+                && local_min_y >= bed_min_y - 0.5
+                && local_max_y <= bed_max_y + 0.5
+                && height_mm <= target_spec.bed_height + 0.5;
+
+            return (
+                Vec::new(),
+                PlateDimensions {
+                    width_mm: (width_mm * 10.0).round() / 10.0,
+                    depth_mm: (depth_mm * 10.0).round() / 10.0,
+                    height_mm: (height_mm * 10.0).round() / 10.0,
+                    margin_x_mm: (margin_x_mm * 10.0).round() / 10.0,
+                    margin_y_mm: (margin_y_mm * 10.0).round() / 10.0,
+                    fits_bed,
+                },
+            );
+        }
 
         struct CollectedSourcePart<'a> {
             name: String,
@@ -1036,21 +1194,21 @@ impl QuickXmlPlateExtractor {
         let dst_cx = target_spec.bed_origin_x + target_spec.bed_width / 2.0;
         let dst_cy = target_spec.bed_origin_y + target_spec.bed_depth / 2.0;
 
-        let col = ((cx - src_cx) / source_spacing).round();
-        let row = ((cy - src_cy) / source_spacing).round();
+        let col = ((cx - src_cx) / source_spacing_x).round();
+        let row = ((cy - src_cy) / source_spacing_y).round();
 
-        let different_size = (source_bed.width() - target_spec.bed_width).abs() > 0.5
-            || (source_bed.depth() - target_spec.bed_depth).abs() > 0.5;
         let different_origin = (source_bed.min_x - target_spec.bed_origin_x).abs() > 0.5
             || (source_bed.min_y - target_spec.bed_origin_y).abs() > 0.5;
 
-        let (dx, dy) = if different_origin || (recenter_if_different_bed && different_size) {
+        let (dx, dy) = if recenter_if_different_bed {
+            (dst_cx - cx, dst_cy - cy)
+        } else if different_origin {
             (
-                dst_cx - (col * source_spacing + src_cx),
-                dst_cy - (row * source_spacing + src_cy),
+                dst_cx - (col * source_spacing_x + src_cx),
+                dst_cy - (row * source_spacing_y + src_cy),
             )
         } else {
-            (-col * source_spacing, -row * source_spacing)
+            (-col * source_spacing_x, -row * source_spacing_y)
         };
         let dz = -world_min[2];
 

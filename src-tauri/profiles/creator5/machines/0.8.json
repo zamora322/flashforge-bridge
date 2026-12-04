@@ -188,12 +188,7 @@
   ],
   "layer_change_gcode": ";AFTER_LAYER_CHANGE\n;[layer_z]",
   "scan_first_layer": "0",
-  "nozzle_type": [
-    "hardened_steel",
-    "hardened_steel",
-    "hardened_steel",
-    "hardened_steel"
-  ],
+  "nozzle_type": "hardened_steel",
   "auxiliary_fan": "1",
   "printable_area": [
     "0x0",
@@ -252,12 +247,7 @@
   "manual_filament_change": "0",
   "nozzle_height": "4",
   "nozzle_hrc": "0",
-  "nozzle_volume": [
-    "0",
-    "0",
-    "0",
-    "0"
-  ],
+  "nozzle_volume": "0",
   "parking_pos_retraction": "0",
   "pellet_modded_printer": "0",
   "preferred_orientation": "0",
@@ -330,9 +320,6 @@
     "Direct Drive"
   ],
   "extruder_variant_list": [
-    "Direct Drive Standard",
-    "Direct Drive Standard",
-    "Direct Drive Standard",
     "Direct Drive Standard"
   ],
   "file_start_gcode": "",
@@ -357,15 +344,9 @@
   ],
   "printer_agent": "",
   "printer_extruder_id": [
-    "1",
-    "2",
-    "3",
-    "4"
+    "1"
   ],
   "printer_extruder_variant": [
-    "Direct Drive Standard",
-    "Direct Drive Standard",
-    "Direct Drive Standard",
     "Direct Drive Standard"
   ],
   "resonance_avoidance": "0",

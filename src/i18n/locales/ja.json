@@ -67,7 +67,7 @@
     "filamentBrandGeneric": "Generic (Flashforge)",
     "filamentBrandFlashforge": "Flashforge 公式",
     "recenterLabel": "ベッド中央に再配置",
-    "recenterHint": "A1 mini など異なるベッドサイズ由来の場合",
+    "recenterHint": "各プレートのモデル群を対象ベッドの中央に配置",
     "colorsHeading": "カラーとフィラメント ({{count}})",
     "filamentChangeBadge": "フィラメント交換対応",
     "singleExtruderBadge": "シングルエクストルーダー",
@@ -114,5 +114,13 @@
     "removeCustomTooltip": "インポートした言語を削除",
     "importSuccess": "言語「{{name}}」を読み込みました。",
     "importErrorInvalid": "無効な言語ファイルです。_meta.code・_meta.nativeName と翻訳キーを含む JSON を指定してください。"
+  },
+  "busy": {
+    "analyzingTitle": ".3mf ファイルを解析中...",
+    "analyzingMultipleTitle": ".3mf ファイルを解析中...",
+    "convertingTitle": "{{printer}} 用に変換中...",
+    "updatingTitle": "プロファイルと寸法を更新中...",
+    "progressStep": "{{current}} / {{total}}",
+    "pleaseWait": "バックグラウンドで処理中です。しばらくお待ちください..."
   }
 }
