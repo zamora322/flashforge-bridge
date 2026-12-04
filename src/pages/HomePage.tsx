@@ -1,8 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import type { Update } from "@tauri-apps/plugin-updater";
 import { useI18n } from "../i18n/I18nContext";
 import { ConverterWorkspaceTemplate } from "../components/templates/ConverterWorkspaceTemplate";
 import { tauriClient } from "../services/tauriClient";
+import {
+  checkForUpdate,
+  installUpdate,
+  openReleasesPage,
+} from "../services/updaterClient";
 import type {
   BusyState,
   CameraPreset,
@@ -11,6 +17,7 @@ import type {
   PlateMeshPayload,
   PrinterProfileInfo,
   QueueItem,
+  UpdateState,
 } from "../types/converter";
 
 const STORAGE_PRINTER_KEY = "ffbridge_printer_id";
@@ -56,11 +63,15 @@ export const HomePage: React.FC = () => {
 
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>("perspective");
   const [autoRotate, setAutoRotate] = useState(false);
+  const [updateState, setUpdateState] = useState<UpdateState>({ status: "idle" });
 
   const meshCacheRef = useRef<Map<string, PlateMeshPayload>>(new Map());
   const optionsRef = useRef(options);
   optionsRef.current = options;
   const busyRef = useRef(false);
+  const pendingUpdateRef = useRef<Update | null>(null);
+  const updateBusyRef = useRef(false);
+  const upToDateTimerRef = useRef<number | null>(null);
 
   const selectedItem = items.find((i) => i.id === selectedId) ?? null;
 
@@ -91,6 +102,111 @@ export const HomePage: React.FC = () => {
       .catch((err) => setGlobalError(String(err)))
       .finally(() => setInitializingCatalog(false));
   }, []);
+
+  const handleCheckUpdates = useCallback(
+    async (silent = false) => {
+      if (updateBusyRef.current) return;
+
+      if (!silent && pendingUpdateRef.current) {
+        setUpdateState({
+          status: "available",
+          version: pendingUpdateRef.current.version,
+          notes: pendingUpdateRef.current.body ?? undefined,
+          dismissed: false,
+        });
+        return;
+      }
+
+      updateBusyRef.current = true;
+      if (!silent) {
+        setUpdateState({ status: "checking" });
+      }
+
+      try {
+        const found = await checkForUpdate();
+        if (found) {
+          pendingUpdateRef.current = found;
+          setUpdateState({
+            status: "available",
+            version: found.version,
+            notes: found.body ?? undefined,
+            dismissed: false,
+          });
+        } else {
+          pendingUpdateRef.current = null;
+          setUpdateState({ status: "idle" });
+          if (!silent) {
+            setStatusBanner(t("updater.upToDate"));
+            if (upToDateTimerRef.current !== null) {
+              window.clearTimeout(upToDateTimerRef.current);
+            }
+            upToDateTimerRef.current = window.setTimeout(() => {
+              setStatusBanner(null);
+              upToDateTimerRef.current = null;
+            }, 4000);
+          }
+        }
+      } catch (err) {
+        if (silent) {
+          setUpdateState({ status: "idle" });
+        } else {
+          setUpdateState({
+            status: "error",
+            errorMessage: err instanceof Error ? err.message : String(err),
+            dismissed: false,
+          });
+        }
+      } finally {
+        updateBusyRef.current = false;
+      }
+    },
+    [t]
+  );
+
+  const handleInstallUpdate = useCallback(async () => {
+    const update = pendingUpdateRef.current;
+    if (!update || updateBusyRef.current) return;
+
+    updateBusyRef.current = true;
+    setUpdateState({
+      status: "downloading",
+      version: update.version,
+      downloadedBytes: 0,
+    });
+
+    try {
+      await installUpdate(update, (info) => {
+        setUpdateState({
+          status: info.phase,
+          version: update.version,
+          downloadedBytes: info.downloadedBytes,
+          totalBytes: info.totalBytes,
+          progressPercent: info.progressPercent,
+        });
+      });
+    } catch (err) {
+      setUpdateState({
+        status: "error",
+        version: update.version,
+        errorMessage: err instanceof Error ? err.message : String(err),
+        dismissed: false,
+      });
+    } finally {
+      updateBusyRef.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void handleCheckUpdates(true);
+    }, 2500);
+    return () => {
+      window.clearTimeout(timer);
+      if (upToDateTimerRef.current !== null) {
+        window.clearTimeout(upToDateTimerRef.current);
+      }
+    };
+  }, [handleCheckUpdates]);
 
   const loadFiles = useCallback(
     async (paths: string[]) => {
@@ -454,6 +570,7 @@ export const HomePage: React.FC = () => {
       options={options}
       cameraPreset={cameraPreset}
       autoRotate={autoRotate}
+      updateState={updateState}
       onAddFiles={handleAddFiles}
       onPickOutputDir={handlePickOutputDir}
       onClearOutputDir={() => setOptions((prev) => ({ ...prev, outputDir: null }))}
@@ -463,6 +580,12 @@ export const HomePage: React.FC = () => {
         setMeshPayload(null);
       }}
       onImportLocale={() => void handleImportLocale()}
+      onCheckUpdates={() => void handleCheckUpdates(false)}
+      onInstallUpdate={() => void handleInstallUpdate()}
+      onDismissUpdate={() =>
+        setUpdateState((prev) => ({ ...prev, dismissed: true }))
+      }
+      onOpenReleasesPage={() => void openReleasesPage()}
       onSelectQueueItem={handleSelectQueueItem}
       onRemoveQueueItem={handleRemoveQueueItem}
       onSelectPlate={setActivePlateId}

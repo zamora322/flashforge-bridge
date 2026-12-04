@@ -124,5 +124,20 @@
     "updatingTitle": "Actualizando perfiles y dimensiones...",
     "progressStep": "{{current}} de {{total}}",
     "pleaseWait": "Procesando en segundo plano, por favor espera..."
+  },
+  "updater": {
+    "checkButtonTooltip": "Buscar actualizaciones",
+    "availableTitle": "Nueva versión disponible: v{{version}}",
+    "availableSubtitle": "Se descargará e instalará automáticamente y la app se reiniciará.",
+    "updateNow": "Actualizar y reiniciar",
+    "later": "Más tarde",
+    "downloading": "Descargando actualización v{{version}}...",
+    "downloadingPercent": "Descargando actualización v{{version}} ({{percent}}%)...",
+    "installing": "Instalando actualización y reiniciando...",
+    "upToDate": "Flashforge Bridge ya está actualizado a la última versión.",
+    "errorTitle": "No se pudo completar la actualización automática.",
+    "retry": "Reintentar",
+    "openGithub": "Descargar en GitHub",
+    "dismiss": "Cerrar"
   }
 }

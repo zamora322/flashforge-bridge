@@ -29,6 +29,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "createUpdaterArtifacts": true,
     "category": "Utility",
     "shortDescription": "Convert MakerWorld and Bambu Lab .3mf projects for Flashforge printers.",
     "longDescription": "Offline desktop tool that converts Bambu Lab / MakerWorld .3mf project files for Flashforge Creator 5 while preserving designer print settings and multi-color configurations.",
@@ -44,6 +45,14 @@
       "nsis": {
         "installMode": "currentUser"
       }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDQyN0VDRjc4REM3OEQxRjEKUldUeDBYamNlTTkrUXE4OS8rNlZ5L3FzUFBmY29kajZzRGxiK0pHeDF2aGRMVzhGQVFyTTUwZysK",
+      "endpoints": [
+        "https://github.com/zamora322/flashforge-bridge/releases/latest/download/latest.json"
+      ]
     }
   }
 }

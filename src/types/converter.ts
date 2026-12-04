@@ -155,3 +155,22 @@ export interface BusyState {
   current?: number;
   total?: number;
 }
+
+export type UpdateStatus =
+  | "idle"
+  | "checking"
+  | "available"
+  | "downloading"
+  | "installing"
+  | "error";
+
+export interface UpdateState {
+  status: UpdateStatus;
+  version?: string;
+  notes?: string;
+  progressPercent?: number;
+  downloadedBytes?: number;
+  totalBytes?: number;
+  errorMessage?: string;
+  dismissed?: boolean;
+}

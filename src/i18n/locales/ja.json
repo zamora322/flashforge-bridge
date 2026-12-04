@@ -124,5 +124,20 @@
     "updatingTitle": "プロファイルと寸法を更新中...",
     "progressStep": "{{current}} / {{total}}",
     "pleaseWait": "バックグラウンドで処理中です。しばらくお待ちください..."
+  },
+  "updater": {
+    "checkButtonTooltip": "アップデートを確認",
+    "availableTitle": "新しいバージョンが利用可能: v{{version}}",
+    "availableSubtitle": "自動的にダウンロード・インストールしてアプリを再起動します。",
+    "updateNow": "更新して再起動",
+    "later": "あとで",
+    "downloading": "アップデート v{{version}} をダウンロード中...",
+    "downloadingPercent": "アップデート v{{version}} をダウンロード中 ({{percent}}%)...",
+    "installing": "アップデートをインストールして再起動中...",
+    "upToDate": "Flashforge Bridge は最新バージョンです。",
+    "errorTitle": "自動アップデートを完了できませんでした。",
+    "retry": "再試行",
+    "openGithub": "GitHub でダウンロード",
+    "dismiss": "閉じる"
   }
 }

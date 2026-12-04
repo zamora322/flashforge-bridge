@@ -1,5 +1,5 @@
 import React from "react";
-import { FolderOutput, Plus, Trash2 } from "lucide-react";
+import { FolderOutput, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useI18n } from "../../i18n/I18nContext";
 import { AppLogo } from "../atoms/AppLogo";
 import { Button } from "../atoms/Button";
@@ -9,21 +9,27 @@ import { LanguageSelector } from "../molecules/LanguageSelector";
 interface HeaderBarProps {
   hasFiles: boolean;
   outputDir: string | null;
+  checkingUpdates: boolean;
+  hasAvailableUpdate: boolean;
   onAddFiles: () => void;
   onPickOutputDir: () => void;
   onClearOutputDir: () => void;
   onClearQueue: () => void;
   onImportLocale: () => void;
+  onCheckUpdates: () => void;
 }
 
 export const HeaderBar: React.FC<HeaderBarProps> = ({
   hasFiles,
   outputDir,
+  checkingUpdates,
+  hasAvailableUpdate,
   onAddFiles,
   onPickOutputDir,
   onClearOutputDir,
   onClearQueue,
   onImportLocale,
+  onCheckUpdates,
 }) => {
   const {
     locale,
@@ -53,6 +59,23 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       </div>
 
       <div className="flex items-center gap-2">
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={onCheckUpdates}
+          disabled={checkingUpdates}
+          title={t("updater.checkButtonTooltip")}
+          aria-label={t("updater.checkButtonTooltip")}
+          className="relative px-2"
+        >
+          <RefreshCw
+            className={`h-3.5 w-3.5 ${checkingUpdates ? "animate-spin text-[#38bdf8]" : ""}`}
+          />
+          {hasAvailableUpdate && !checkingUpdates && (
+            <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[#38bdf8] ring-2 ring-[#0b0c10]" />
+          )}
+        </Button>
+
         <LanguageSelector
           locale={locale}
           availableLocales={availableLocales}

@@ -7,6 +7,7 @@ import { PlateSelectorStrip } from "../organisms/PlateSelectorStrip";
 import { DropZone } from "../molecules/DropZone";
 import { BusyOverlay } from "../molecules/BusyOverlay";
 import { CameraControlBar } from "../molecules/CameraControlBar";
+import { UpdateBanner } from "../molecules/UpdateBanner";
 import { WarningBanner } from "../molecules/WarningBanner";
 import { AppLogo } from "../atoms/AppLogo";
 import { Spinner } from "../atoms/Spinner";
@@ -17,6 +18,7 @@ import type {
   PlateMeshPayload,
   PrinterProfileInfo,
   QueueItem,
+  UpdateState,
 } from "../../types/converter";
 
 const PlateViewport3D = React.lazy(() =>
@@ -41,11 +43,16 @@ interface ConverterWorkspaceTemplateProps {
   options: ConversionOptions;
   cameraPreset: CameraPreset;
   autoRotate: boolean;
+  updateState: UpdateState;
   onAddFiles: () => void;
   onPickOutputDir: () => void;
   onClearOutputDir: () => void;
   onClearQueue: () => void;
   onImportLocale: () => void;
+  onCheckUpdates: () => void;
+  onInstallUpdate: () => void;
+  onDismissUpdate: () => void;
+  onOpenReleasesPage: () => void;
   onSelectQueueItem: (id: string) => void;
   onRemoveQueueItem: (id: string) => void;
   onSelectPlate: (plateId: number) => void;
@@ -76,11 +83,16 @@ export const ConverterWorkspaceTemplate: React.FC<
   options,
   cameraPreset,
   autoRotate,
+  updateState,
   onAddFiles,
   onPickOutputDir,
   onClearOutputDir,
   onClearQueue,
   onImportLocale,
+  onCheckUpdates,
+  onInstallUpdate,
+  onDismissUpdate,
+  onOpenReleasesPage,
   onSelectQueueItem,
   onRemoveQueueItem,
   onSelectPlate,
@@ -107,11 +119,24 @@ export const ConverterWorkspaceTemplate: React.FC<
       <HeaderBar
         hasFiles={items.length > 0}
         outputDir={options.outputDir}
+        checkingUpdates={updateState.status === "checking"}
+        hasAvailableUpdate={
+          updateState.status === "available" && Boolean(updateState.dismissed)
+        }
         onAddFiles={onAddFiles}
         onPickOutputDir={onPickOutputDir}
         onClearOutputDir={onClearOutputDir}
         onClearQueue={onClearQueue}
         onImportLocale={onImportLocale}
+        onCheckUpdates={onCheckUpdates}
+      />
+
+      <UpdateBanner
+        updateState={updateState}
+        onInstall={onInstallUpdate}
+        onDismiss={onDismissUpdate}
+        onRetry={onCheckUpdates}
+        onOpenReleases={onOpenReleasesPage}
       />
 
       {globalError && (
