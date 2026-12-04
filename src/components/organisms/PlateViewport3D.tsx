@@ -1,6 +1,8 @@
-import React, { useEffect, useRef } from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { Spinner } from "../atoms/Spinner";
 import type { CameraPreset, PlateMeshPayload } from "../../types/converter";
 
@@ -24,7 +26,7 @@ function createPeiBedTexture(
   canvas.height = size;
   const ctx = canvas.getContext("2d")!;
 
-  // Base oscura texturizada en tonos grafito-azul
+  // Base oscura texturizada en tonos grafito neutro
   const grad = ctx.createRadialGradient(
     size * 0.5,
     size * 0.5,
@@ -33,13 +35,13 @@ function createPeiBedTexture(
     size * 0.5,
     size * 0.72
   );
-  grad.addColorStop(0, "#171f2e");
-  grad.addColorStop(0.7, "#101622");
-  grad.addColorStop(1, "#0b0f17");
+  grad.addColorStop(0, "#1c2029");
+  grad.addColorStop(0.7, "#141820");
+  grad.addColorStop(1, "#0e1117");
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
 
-  // Grano PEI metálico azul acero / plateado sutil
+  // Grano PEI sutil
   let seed = 1337;
   const rand = () => {
     seed = (seed * 1664525 + 1013904223) % 4294967296;
@@ -49,11 +51,11 @@ function createPeiBedTexture(
     const x = rand() * size;
     const y = rand() * size;
     const r = 0.6 + rand() * 1.4;
-    const alpha = 0.04 + rand() * 0.12;
+    const alpha = 0.035 + rand() * 0.1;
     ctx.fillStyle =
       rand() > 0.38
-        ? `rgba(96,165,250,${alpha})`
-        : `rgba(148,163,184,${alpha})`;
+        ? `rgba(148,163,184,${alpha})`
+        : `rgba(100,116,139,${alpha})`;
     ctx.fillRect(x, y, r, r);
   }
 
@@ -82,7 +84,7 @@ function createPeiBedTexture(
 
   // Etiqueta frontal
   const shortName = printerName.replace(/^Flashforge\s+/i, "");
-  ctx.fillStyle = "rgba(125, 211, 252, 0.82)";
+  ctx.fillStyle = "rgba(186, 230, 253, 0.85)";
   ctx.font = "600 22px -apple-system, BlinkMacSystemFont, sans-serif";
   ctx.textAlign = "center";
   ctx.fillText(
@@ -104,16 +106,16 @@ function createDimensionSprite(text: string): THREE.Sprite {
   const ctx = canvas.getContext("2d")!;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-  ctx.fillStyle = "rgba(17, 19, 25, 0.88)";
+  ctx.fillStyle = "rgba(17, 19, 25, 0.9)";
   ctx.beginPath();
-  ctx.roundRect(18, 10, 220, 44, 10);
+  ctx.roundRect(22, 11, 212, 42, 10);
   ctx.fill();
-  ctx.strokeStyle = "rgba(56, 189, 248, 0.45)";
+  ctx.strokeStyle = "rgba(56, 189, 248, 0.48)";
   ctx.lineWidth = 2;
   ctx.stroke();
 
   ctx.fillStyle = "#f1f5f9";
-  ctx.font = "600 24px -apple-system, BlinkMacSystemFont, sans-serif";
+  ctx.font = "600 23px -apple-system, BlinkMacSystemFont, sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText(text, 128, 33);
@@ -126,15 +128,30 @@ function createDimensionSprite(text: string): THREE.Sprite {
     transparent: true,
   });
   const sprite = new THREE.Sprite(mat);
-  sprite.scale.set(48, 12, 1);
+  sprite.scale.set(38, 9.5, 1);
   return sprite;
 }
 
-function adjustDarkFilamentColor(hex: string): THREE.Color {
-  const col = new THREE.Color(hex || "#3b82f6");
+function normalizeHexColor(raw?: string): string {
+  const trimmed = (raw || "").trim();
+  const body = trimmed.startsWith("#") ? trimmed.slice(1) : trimmed;
+  if (/^[0-9a-fA-F]{6,8}$/.test(body)) {
+    return `#${body.slice(0, 6)}`;
+  }
+  return "#94a3b8";
+}
+
+function adjustFilamentColor(hex: string): THREE.Color {
+  const cleanHex = normalizeHexColor(hex);
+  const col = new THREE.Color(cleanHex);
   const lum = 0.2126 * col.r + 0.7152 * col.g + 0.0722 * col.b;
-  if (lum < 0.05) {
-    col.setRGB(0.105, 0.12, 0.15);
+  if (lum < 0.025) {
+    // Levantar negros puros hacia grafito neutro (sin tinte azul) para distinguir relieves
+    const lift = new THREE.Color("#26282e");
+    col.lerp(lift, 0.85);
+  } else if (lum > 0.92) {
+    // Atenuar levemente blancos puros para evitar saturacion plana bajo luz directa
+    col.multiplyScalar(0.94);
   }
   return col;
 }
@@ -151,6 +168,11 @@ export const PlateViewport3D: React.FC<PlateViewport3DProps> = ({
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const modelGroupRef = useRef<THREE.Group | null>(null);
+  const fitBoundsRef = useRef<{ center: THREE.Vector3; radius: number }>({
+    center: new THREE.Vector3(0, 14, 0),
+    radius: 135,
+  });
+  const cameraPresetRef = useRef<CameraPreset>(cameraPreset);
   const bedMeshRef = useRef<{
     mesh: THREE.Mesh;
     topMat: THREE.MeshStandardMaterial;
@@ -168,6 +190,36 @@ export const PlateViewport3D: React.FC<PlateViewport3DProps> = ({
     textures: THREE.Texture[];
   }>({ geometries: [], materials: [], textures: [] });
 
+  cameraPresetRef.current = cameraPreset;
+
+  const frameCamera = useCallback((preset: CameraPreset) => {
+    const cam = cameraRef.current;
+    const controls = controlsRef.current;
+    if (!cam || !controls) return;
+
+    const { center, radius } = fitBoundsRef.current;
+    const safeRadius = Math.max(radius, 35);
+    const vFov = THREE.MathUtils.degToRad(cam.fov);
+    const hFov = 2 * Math.atan(Math.tan(vFov / 2) * Math.max(cam.aspect, 0.6));
+    const effFov = Math.min(vFov, hFov);
+    const dist = Math.max(160, (safeRadius / Math.sin(effFov / 2)) * 1.22);
+
+    controls.target.set(center.x, Math.max(center.y * 0.85, 8), center.z);
+    controls.minDistance = Math.max(40, safeRadius * 0.5);
+    controls.maxDistance = Math.max(900, dist * 3.2);
+
+    const target = controls.target;
+    if (preset === "perspective") {
+      const dir = new THREE.Vector3(0.62, 0.52, 0.68).normalize();
+      cam.position.copy(target).addScaledVector(dir, dist);
+    } else if (preset === "top") {
+      cam.position.set(target.x, target.y + dist * 1.08, target.z + dist * 0.05);
+    } else if (preset === "front") {
+      cam.position.set(target.x, target.y + dist * 0.14, target.z + dist * 1.04);
+    }
+    controls.update();
+  }, []);
+
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -177,7 +229,7 @@ export const PlateViewport3D: React.FC<PlateViewport3DProps> = ({
     const width = container.clientWidth || 640;
     const height = container.clientHeight || 480;
 
-    const camera = new THREE.PerspectiveCamera(42, width / height, 0.5, 3000);
+    const camera = new THREE.PerspectiveCamera(42, width / height, 0.5, 4000);
     camera.position.set(220, 190, 240);
     cameraRef.current = camera;
 
@@ -188,33 +240,53 @@ export const PlateViewport3D: React.FC<PlateViewport3DProps> = ({
     });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(width, height);
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.NeutralToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(renderer.domElement);
+
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const roomEnv = new RoomEnvironment();
+    const envRT = pmrem.fromScene(roomEnv, 0.04);
+    scene.environment = envRT.texture;
+    scene.environmentIntensity = 0.42;
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.07;
-    controls.minDistance = 80;
-    controls.maxDistance = 680;
+    controls.minDistance = 60;
+    controls.maxDistance = 1200;
     controls.maxPolarAngle = Math.PI * 0.49;
-    controls.target.set(0, 16, 0);
+    controls.target.set(0, 14, 0);
     controlsRef.current = controls;
 
-    // Iluminacion de estudio fria-neutra con recorte azul
-    const hemi = new THREE.HemisphereLight(0xe2e8f0, 0x111827, 1.05);
+    // Iluminacion neutra de estudio para respetar los colores reales del filamento
+    const hemi = new THREE.HemisphereLight(0xffffff, 0x262a34, 0.68);
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xf8fafc, 1.65);
-    keyLight.position.set(180, 280, 200);
+    const keyLight = new THREE.DirectionalLight(0xfffdf8, 1.35);
+    keyLight.position.set(180, 290, 210);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.shadow.camera.left = -220;
+    keyLight.shadow.camera.right = 220;
+    keyLight.shadow.camera.top = 220;
+    keyLight.shadow.camera.bottom = -220;
+    keyLight.shadow.camera.near = 40;
+    keyLight.shadow.camera.far = 900;
+    keyLight.shadow.bias = -0.0004;
+    keyLight.shadow.normalBias = 0.35;
+    keyLight.shadow.radius = 2.5;
     scene.add(keyLight);
 
-    const fillLight = new THREE.DirectionalLight(0x93c5fd, 0.65);
-    fillLight.position.set(-200, 140, -160);
+    const fillLight = new THREE.DirectionalLight(0xf1f5f9, 0.52);
+    fillLight.position.set(-220, 160, 130);
     scene.add(fillLight);
 
-    const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.58);
-    rimLight.position.set(0, 120, -240);
+    const rimLight = new THREE.DirectionalLight(0xe2e8f0, 0.4);
+    rimLight.position.set(-40, 140, -250);
     scene.add(rimLight);
 
     // Cama PEI inicial
@@ -225,12 +297,12 @@ export const PlateViewport3D: React.FC<PlateViewport3DProps> = ({
     const bedTopMat = new THREE.MeshStandardMaterial({
       map: bedTex,
       roughness: 0.72,
-      metalness: 0.25,
+      metalness: 0.18,
     });
     const bedSideMat = new THREE.MeshStandardMaterial({
       color: 0x161b26,
       roughness: 0.8,
-      metalness: 0.3,
+      metalness: 0.25,
     });
     const bedMesh = new THREE.Mesh(bedGeo, [
       bedSideMat,
@@ -241,6 +313,7 @@ export const PlateViewport3D: React.FC<PlateViewport3DProps> = ({
       bedSideMat,
     ]);
     bedMesh.position.set(0, -1, 0);
+    bedMesh.receiveShadow = true;
     scene.add(bedMesh);
     bedMeshRef.current = {
       mesh: bedMesh,
@@ -292,6 +365,10 @@ export const PlateViewport3D: React.FC<PlateViewport3DProps> = ({
       for (const m of disposablesRef.current.materials) m.dispose();
       for (const t of disposablesRef.current.textures) t.dispose();
       disposablesRef.current = { geometries: [], materials: [], textures: [] };
+      scene.environment = null;
+      envRT.dispose();
+      roomEnv.dispose();
+      pmrem.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
@@ -319,25 +396,12 @@ export const PlateViewport3D: React.FC<PlateViewport3DProps> = ({
       currentBed.depth = targetD;
     }
 
-    if (
-      currentBed.label !== printerName ||
-      Math.abs(currentBed.width - targetW) > 0.1 ||
-      Math.abs(currentBed.depth - targetD) > 0.1
-    ) {
-      const nextTex = createPeiBedTexture(targetW, targetD, printerName);
-      currentBed.topMat.map = nextTex;
-      currentBed.topMat.needsUpdate = true;
-      currentBed.tex.dispose();
-      currentBed.tex = nextTex;
-      currentBed.label = printerName;
-    } else {
-      // Regenerar textura tambien si cambio el tamano aunque el nombre sea igual
-      const nextTex = createPeiBedTexture(targetW, targetD, printerName);
-      currentBed.topMat.map = nextTex;
-      currentBed.topMat.needsUpdate = true;
-      currentBed.tex.dispose();
-      currentBed.tex = nextTex;
-    }
+    const nextTex = createPeiBedTexture(targetW, targetD, printerName);
+    currentBed.topMat.map = nextTex;
+    currentBed.topMat.needsUpdate = true;
+    currentBed.tex.dispose();
+    currentBed.tex = nextTex;
+    currentBed.label = printerName;
   }, [meshPayload?.bedSize[0], meshPayload?.bedSize[1], printerName]);
 
   // Actualizar geometrias cuando cambia la placa o el archivo
@@ -353,26 +417,52 @@ export const PlateViewport3D: React.FC<PlateViewport3DProps> = ({
     for (const t of disposablesRef.current.textures) t.dispose();
     disposablesRef.current = { geometries: [], materials: [], textures: [] };
 
-    if (!meshPayload || meshPayload.parts.length === 0) return;
+    if (!meshPayload || meshPayload.parts.length === 0) {
+      const bedW = meshPayload?.bedSize[0] ?? 256;
+      const bedD = meshPayload?.bedSize[1] ?? 256;
+      fitBoundsRef.current = {
+        center: new THREE.Vector3(0, 12, 0),
+        radius: Math.hypot(bedW, bedD) * 0.42,
+      };
+      frameCamera(cameraPresetRef.current);
+      return;
+    }
 
     const bbox = new THREE.Box3();
     for (const part of meshPayload.parts) {
       if (part.positions.length === 0 || part.indices.length === 0) continue;
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute(
+
+      const rawGeo = new THREE.BufferGeometry();
+      rawGeo.setAttribute(
         "position",
         new THREE.Float32BufferAttribute(part.positions, 3)
       );
-      geo.setIndex(part.indices);
-      geo.computeVertexNormals();
+      rawGeo.setIndex(part.indices);
+
+      const triCount = part.indices.length / 3;
+      let geo: THREE.BufferGeometry;
+      if (triCount <= 350_000) {
+        geo = toCreasedNormals(rawGeo, Math.PI / 5);
+        if (geo !== rawGeo) {
+          rawGeo.dispose();
+        }
+      } else {
+        geo = rawGeo.toNonIndexed();
+        rawGeo.dispose();
+        geo.computeVertexNormals();
+      }
 
       const mat = new THREE.MeshStandardMaterial({
-        color: adjustDarkFilamentColor(part.colorHex),
-        roughness: 0.45,
-        metalness: 0.08,
+        color: adjustFilamentColor(part.colorHex),
+        roughness: 0.5,
+        metalness: 0.04,
+        side: THREE.DoubleSide,
+        envMapIntensity: 0.55,
       });
 
       const mesh = new THREE.Mesh(geo, mat);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
       group.add(mesh);
       bbox.expandByObject(mesh);
 
@@ -381,11 +471,18 @@ export const PlateViewport3D: React.FC<PlateViewport3DProps> = ({
     }
 
     if (!bbox.isEmpty()) {
+      const sphere = new THREE.Sphere();
+      bbox.getBoundingSphere(sphere);
+      fitBoundsRef.current = {
+        center: sphere.center.clone(),
+        radius: sphere.radius,
+      };
+
       const { widthMm, depthMm, heightMm } = meshPayload.dimensions;
       const lineMat = new THREE.LineBasicMaterial({
         color: 0x94a3b8,
         transparent: true,
-        opacity: 0.55,
+        opacity: 0.5,
       });
       disposablesRef.current.materials.push(lineMat);
 
@@ -396,7 +493,7 @@ export const PlateViewport3D: React.FC<PlateViewport3DProps> = ({
       };
 
       const yFloor = 0.4;
-      const offset = 8;
+      const offset = 6;
 
       // Cota ancho X (frente)
       addDimLine(
@@ -407,7 +504,7 @@ export const PlateViewport3D: React.FC<PlateViewport3DProps> = ({
       sx.position.set(
         (bbox.min.x + bbox.max.x) / 2,
         yFloor + 2,
-        bbox.max.z + offset + 10
+        bbox.max.z + offset + 7
       );
       group.add(sx);
       if ((sx.material as THREE.SpriteMaterial).map) {
@@ -424,7 +521,7 @@ export const PlateViewport3D: React.FC<PlateViewport3DProps> = ({
       );
       const sy = createDimensionSprite(`${depthMm.toFixed(1)} mm`);
       sy.position.set(
-        bbox.max.x + offset + 18,
+        bbox.max.x + offset + 16,
         yFloor + 2,
         (bbox.min.z + bbox.max.z) / 2
       );
@@ -443,7 +540,7 @@ export const PlateViewport3D: React.FC<PlateViewport3DProps> = ({
       );
       const sz = createDimensionSprite(`${heightMm.toFixed(1)} mm`);
       sz.position.set(
-        bbox.max.x + offset + 18,
+        bbox.max.x + offset + 16,
         bbox.max.y / 2 + 4,
         bbox.min.z
       );
@@ -455,35 +552,14 @@ export const PlateViewport3D: React.FC<PlateViewport3DProps> = ({
       }
       disposablesRef.current.materials.push(sz.material);
 
-      if (controlsRef.current) {
-        const center = new THREE.Vector3();
-        bbox.getCenter(center);
-        controlsRef.current.target.set(
-          center.x,
-          Math.max(center.y * 0.6, 12),
-          center.z
-        );
-        controlsRef.current.update();
-      }
+      frameCamera(cameraPresetRef.current);
     }
-  }, [meshPayload]);
+  }, [meshPayload, frameCamera]);
 
   // Actualizar presets de camara
   useEffect(() => {
-    const cam = cameraRef.current;
-    const controls = controlsRef.current;
-    if (!cam || !controls) return;
-
-    const target = controls.target.clone();
-    if (cameraPreset === "perspective") {
-      cam.position.set(target.x + 210, target.y + 175, target.z + 230);
-    } else if (cameraPreset === "top") {
-      cam.position.set(target.x, 360, target.z + 18);
-    } else if (cameraPreset === "front") {
-      cam.position.set(target.x, target.y + 45, target.z + 320);
-    }
-    controls.update();
-  }, [cameraPreset]);
+    frameCamera(cameraPreset);
+  }, [cameraPreset, frameCamera]);
 
   // Actualizar autoRotate
   useEffect(() => {

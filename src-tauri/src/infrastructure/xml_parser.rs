@@ -10,6 +10,33 @@ use crate::domain::models::{
     BedBounds, MeshPartData, PlateDimensions, PlateInfo, PlateMeshPayload, PrinterProfileSpec,
 };
 use crate::domain::ports::{ParsedModelMetadata, PlateMeshExtractor};
+use crate::infrastructure::paint_decoder::{
+    decode_paint_color, is_simple_unsplit_paint_color, split_triangle_by_z_bands, LayerColorBand,
+};
+
+const FALLBACK_PALETTE: &[&str] = &[
+    "#94a3b8", "#f8fafc", "#3b82f6", "#ec4899", "#f97316", "#eab308", "#22c55e", "#06b6d4",
+];
+
+fn normalize_color_hex(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let hex = trimmed.strip_prefix('#').unwrap_or(trimmed);
+    if hex.len() >= 6 && hex.bytes().take(6).all(|b| b.is_ascii_hexdigit()) {
+        Some(format!("#{}", &hex[..6].to_uppercase()))
+    } else {
+        None
+    }
+}
+
+fn is_non_printable_subtype(subtype: &str) -> bool {
+    matches!(
+        subtype,
+        "modifier_part" | "negative_part" | "support_enforcer" | "support_blocker"
+    )
+}
 
 /// Matriz afin 3MF (`m0..m11` por columnas segun la especificacion 3MF).
 #[derive(Debug, Clone, Copy)]
@@ -66,6 +93,21 @@ impl Matrix3mf {
             x * m[2] + y * m[5] + z * m[8] + m[11],
         ]
     }
+
+    pub fn determinant(&self) -> f64 {
+        let m = &self.m;
+        m[0] * (m[4] * m[8] - m[5] * m[7])
+            - m[3] * (m[1] * m[8] - m[2] * m[7])
+            + m[6] * (m[1] * m[5] - m[2] * m[4])
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ParsedTriangle {
+    pub indices: [u32; 3],
+    pub paint_color: Option<String>,
+    pub pid: Option<String>,
+    pub p1: Option<usize>,
 }
 
 #[derive(Debug, Clone)]
@@ -80,7 +122,7 @@ pub struct ModelResourceObject {
     pub id: String,
     pub components: Vec<ComponentRef>,
     pub inline_vertices: Vec<[f64; 3]>,
-    pub inline_triangles: Vec<[u32; 3]>,
+    pub inline_triangles: Vec<ParsedTriangle>,
 }
 
 #[derive(Debug, Clone)]
@@ -97,12 +139,14 @@ pub struct Parsed3dModel {
     pub application: String,
     pub resources: HashMap<String, ModelResourceObject>,
     pub build_items: Vec<BuildItem>,
+    pub color_groups: HashMap<String, Vec<String>>,
 }
 
 #[derive(Debug, Clone)]
 pub struct PartMeta {
     pub id: String,
     pub name: String,
+    pub subtype: String,
     pub extruder: Option<usize>,
 }
 
@@ -131,7 +175,8 @@ pub struct ParsedModelSettings {
 #[derive(Debug, Clone)]
 struct ObjectMeshGeometry {
     vertices: Vec<[f64; 3]>,
-    triangles: Vec<[u32; 3]>,
+    triangles: Vec<ParsedTriangle>,
+    color_groups: HashMap<String, Vec<String>>,
 }
 
 /// Extractor de XML, geometrias y dimensiones por placa de archivos .3mf.
@@ -165,6 +210,8 @@ impl QuickXmlPlateExtractor {
         let mut in_mesh = false;
         let mut build_items: Vec<BuildItem> = Vec::new();
         let mut instance_counters: HashMap<String, usize> = HashMap::new();
+        let mut color_groups: HashMap<String, Vec<String>> = HashMap::new();
+        let mut current_color_group: Option<(String, Vec<String>)> = None;
 
         let mut buf = Vec::new();
         loop {
@@ -174,6 +221,22 @@ impl QuickXmlPlateExtractor {
                     match local.as_ref() {
                         b"metadata" => {
                             current_meta_name = Self::attr_val(e, b"name");
+                        }
+                        b"basematerials" | b"colorgroup" => {
+                            if let Some(id) = Self::attr_val(e, b"id") {
+                                current_color_group = Some((id, Vec::new()));
+                            }
+                        }
+                        b"base" | b"color" => {
+                            if let Some((_, ref mut list)) = current_color_group {
+                                let raw = Self::attr_val(e, b"displaycolor")
+                                    .or_else(|| Self::attr_val(e, b"color"))
+                                    .unwrap_or_default();
+                                list.push(
+                                    normalize_color_hex(&raw)
+                                        .unwrap_or_else(|| "#94A3B8".to_string()),
+                                );
+                            }
                         }
                         b"object" => {
                             let id = Self::attr_val(e, b"id").unwrap_or_default();
@@ -232,6 +295,17 @@ impl QuickXmlPlateExtractor {
                 Ok(Event::Empty(ref e)) => {
                     let local = e.local_name();
                     match local.as_ref() {
+                        b"base" | b"color" => {
+                            if let Some((_, ref mut list)) = current_color_group {
+                                let raw = Self::attr_val(e, b"displaycolor")
+                                    .or_else(|| Self::attr_val(e, b"color"))
+                                    .unwrap_or_default();
+                                list.push(
+                                    normalize_color_hex(&raw)
+                                        .unwrap_or_else(|| "#94A3B8".to_string()),
+                                );
+                            }
+                        }
                         b"component" => {
                             if let Some(ref mut obj) = current_obj {
                                 let path = Self::attr_val(e, b"p:path")
@@ -287,6 +361,11 @@ impl QuickXmlPlateExtractor {
                 }
                 Ok(Event::End(ref e)) => match e.local_name().as_ref() {
                     b"metadata" => current_meta_name = None,
+                    b"basematerials" | b"colorgroup" => {
+                        if let Some((id, list)) = current_color_group.take() {
+                            color_groups.insert(id, list);
+                        }
+                    }
                     b"mesh" => in_mesh = false,
                     b"object" => {
                         if let Some(obj) = current_obj.take() {
@@ -308,6 +387,7 @@ impl QuickXmlPlateExtractor {
             application,
             resources,
             build_items,
+            color_groups,
         })
     }
 
@@ -340,9 +420,12 @@ impl QuickXmlPlateExtractor {
                     }
                     b"part" => {
                         let id = Self::attr_val(e, b"id").unwrap_or_default();
+                        let subtype = Self::attr_val(e, b"subtype")
+                            .unwrap_or_else(|| "normal_part".to_string());
                         current_part = Some(PartMeta {
                             id: id.clone(),
                             name: format!("Parte {id}"),
+                            subtype,
                             extruder: None,
                         });
                     }
@@ -447,7 +530,7 @@ impl QuickXmlPlateExtractor {
         if let Some(ref mut part) = current_part {
             match key.as_str() {
                 "name" => part.name = val,
-                "extruder" => part.extruder = val.parse().ok(),
+                "extruder" => part.extruder = val.parse::<usize>().ok().filter(|&v| v > 0),
                 _ => {}
             }
             return;
@@ -456,7 +539,13 @@ impl QuickXmlPlateExtractor {
         if let Some(ref mut obj) = current_obj {
             match key.as_str() {
                 "name" => obj.name = val,
-                "extruder" => obj.extruder = val.parse().unwrap_or(1),
+                "extruder" => {
+                    if let Ok(v) = val.parse::<usize>() {
+                        if v > 0 {
+                            obj.extruder = v;
+                        }
+                    }
+                }
                 _ => {}
             }
             return;
@@ -481,12 +570,30 @@ impl QuickXmlPlateExtractor {
         let mut map = HashMap::new();
         let mut cur_id: Option<String> = None;
         let mut vertices: Vec<[f64; 3]> = Vec::new();
-        let mut triangles: Vec<[u32; 3]> = Vec::new();
+        let mut triangles: Vec<ParsedTriangle> = Vec::new();
+        let mut color_groups: HashMap<String, Vec<String>> = HashMap::new();
+        let mut current_color_group: Option<(String, Vec<String>)> = None;
 
         let mut buf = Vec::new();
         loop {
             match reader.read_event_into(&mut buf) {
                 Ok(Event::Start(ref e)) => match e.local_name().as_ref() {
+                    b"basematerials" | b"colorgroup" => {
+                        if let Some(id) = Self::attr_val(e, b"id") {
+                            current_color_group = Some((id, Vec::new()));
+                        }
+                    }
+                    b"base" | b"color" => {
+                        if let Some((_, ref mut list)) = current_color_group {
+                            let raw = Self::attr_val(e, b"displaycolor")
+                                .or_else(|| Self::attr_val(e, b"color"))
+                                .unwrap_or_default();
+                            list.push(
+                                normalize_color_hex(&raw)
+                                    .unwrap_or_else(|| "#94A3B8".to_string()),
+                            );
+                        }
+                    }
                     b"object" => {
                         cur_id = Self::attr_val(e, b"id");
                         vertices.clear();
@@ -505,6 +612,17 @@ impl QuickXmlPlateExtractor {
                     _ => {}
                 },
                 Ok(Event::Empty(ref e)) => match e.local_name().as_ref() {
+                    b"base" | b"color" => {
+                        if let Some((_, ref mut list)) = current_color_group {
+                            let raw = Self::attr_val(e, b"displaycolor")
+                                .or_else(|| Self::attr_val(e, b"color"))
+                                .unwrap_or_default();
+                            list.push(
+                                normalize_color_hex(&raw)
+                                    .unwrap_or_else(|| "#94A3B8".to_string()),
+                            );
+                        }
+                    }
                     b"vertex" => {
                         if let Some(v) = Self::parse_vertex_attrs(e) {
                             vertices.push(v);
@@ -517,19 +635,26 @@ impl QuickXmlPlateExtractor {
                     }
                     _ => {}
                 },
-                Ok(Event::End(ref e)) => {
-                    if e.local_name().as_ref() == b"object" {
+                Ok(Event::End(ref e)) => match e.local_name().as_ref() {
+                    b"basematerials" | b"colorgroup" => {
+                        if let Some((id, list)) = current_color_group.take() {
+                            color_groups.insert(id, list);
+                        }
+                    }
+                    b"object" => {
                         if let Some(id) = cur_id.take() {
                             map.insert(
                                 id,
                                 ObjectMeshGeometry {
                                     vertices: std::mem::take(&mut vertices),
                                     triangles: std::mem::take(&mut triangles),
+                                    color_groups: color_groups.clone(),
                                 },
                             );
                         }
                     }
-                }
+                    _ => {}
+                },
                 Ok(Event::Eof) => break,
                 Err(err) => return Err(ConverterError::Xml(err.to_string())),
                 _ => {}
@@ -564,20 +689,164 @@ impl QuickXmlPlateExtractor {
         Some([x?, y?, z?])
     }
 
-    fn parse_triangle_attrs(e: &quick_xml::events::BytesStart<'_>) -> Option<[u32; 3]> {
+    fn parse_triangle_attrs(e: &quick_xml::events::BytesStart<'_>) -> Option<ParsedTriangle> {
         let mut v1 = None;
         let mut v2 = None;
         let mut v3 = None;
+        let mut paint_color = None;
+        let mut pid = None;
+        let mut p1 = None;
         for attr in e.attributes().flatten() {
-            let val = std::str::from_utf8(attr.value.as_ref()).ok()?;
-            match attr.key.as_ref() {
-                b"v1" => v1 = val.parse::<u32>().ok(),
-                b"v2" => v2 = val.parse::<u32>().ok(),
-                b"v3" => v3 = val.parse::<u32>().ok(),
-                _ => {}
+            let Ok(val) = std::str::from_utf8(attr.value.as_ref()) else {
+                continue;
+            };
+            let key = attr.key.as_ref();
+            if key == b"v1" {
+                v1 = val.parse::<u32>().ok();
+            } else if key == b"v2" {
+                v2 = val.parse::<u32>().ok();
+            } else if key == b"v3" {
+                v3 = val.parse::<u32>().ok();
+            } else if key == b"paint_color"
+                || key == b"slic3rpe:mmu_segmentation"
+                || key.ends_with(b"mmu_segmentation")
+            {
+                let trimmed = val.trim();
+                if !trimmed.is_empty() {
+                    paint_color = Some(trimmed.to_string());
+                }
+            } else if key == b"pid" {
+                if !val.trim().is_empty() {
+                    pid = Some(val.trim().to_string());
+                }
+            } else if key == b"p1" {
+                p1 = val.parse::<usize>().ok();
             }
         }
-        Some([v1?, v2?, v3?])
+        Some(ParsedTriangle {
+            indices: [v1?, v2?, v3?],
+            paint_color,
+            pid,
+            p1,
+        })
+    }
+
+    fn parse_layer_color_changes(
+        entries: &BTreeMap<String, Vec<u8>>,
+        plate_id: usize,
+    ) -> Vec<LayerColorBand> {
+        let Some(xml_bytes) = entries.get("Metadata/custom_gcode_per_layer.xml") else {
+            return Vec::new();
+        };
+        let mut reader = Reader::from_reader(xml_bytes.as_slice());
+        reader.config_mut().trim_text(true);
+
+        let mut bands = Vec::new();
+        let mut in_plate = false;
+        let mut plate_matches: Option<bool> = None;
+        let mut current_plate_bands: Vec<LayerColorBand> = Vec::new();
+        let mut buf = Vec::new();
+
+        let push_layer = |e: &quick_xml::events::BytesStart<'_>, target: &mut Vec<LayerColorBand>| {
+            let Some(top_z) = Self::attr_val(e, b"top_z").and_then(|s| s.parse::<f64>().ok()) else {
+                return;
+            };
+            let layer_type = Self::attr_val(e, b"type");
+            let extruder = Self::attr_val(e, b"extruder")
+                .and_then(|s| s.parse::<usize>().ok())
+                .filter(|&v| v > 0);
+            let color_hex = Self::attr_val(e, b"color").and_then(|c| normalize_color_hex(&c));
+
+            let is_color_change = color_hex.is_some()
+                || (extruder.is_some()
+                    && !matches!(
+                        layer_type.as_deref(),
+                        Some("1") | Some("3") | Some("PausePrint") | Some("Custom")
+                    ));
+            if is_color_change {
+                target.push(LayerColorBand {
+                    top_z,
+                    extruder,
+                    color_hex,
+                });
+            }
+        };
+
+        loop {
+            match reader.read_event_into(&mut buf) {
+                Ok(Event::Start(ref e)) => match e.local_name().as_ref() {
+                    b"plate" => {
+                        in_plate = true;
+                        plate_matches = None;
+                        current_plate_bands.clear();
+                    }
+                    b"plate_info" if in_plate => {
+                        if let Some(id) =
+                            Self::attr_val(e, b"id").and_then(|s| s.parse::<usize>().ok())
+                        {
+                            plate_matches = Some(id == plate_id);
+                        }
+                    }
+                    b"layer" => {
+                        if in_plate {
+                            push_layer(e, &mut current_plate_bands);
+                        } else if plate_id == 1 {
+                            push_layer(e, &mut bands);
+                        }
+                    }
+                    _ => {}
+                },
+                Ok(Event::Empty(ref e)) => match e.local_name().as_ref() {
+                    b"plate_info" if in_plate => {
+                        if let Some(id) =
+                            Self::attr_val(e, b"id").and_then(|s| s.parse::<usize>().ok())
+                        {
+                            plate_matches = Some(id == plate_id);
+                        }
+                    }
+                    b"layer" => {
+                        if in_plate {
+                            push_layer(e, &mut current_plate_bands);
+                        } else if plate_id == 1 {
+                            push_layer(e, &mut bands);
+                        }
+                    }
+                    _ => {}
+                },
+                Ok(Event::End(ref e)) if e.local_name().as_ref() == b"plate" => {
+                    let matched = plate_matches.unwrap_or(plate_id == 1);
+                    if matched && !current_plate_bands.is_empty() {
+                        bands.extend(current_plate_bands.drain(..));
+                    } else {
+                        current_plate_bands.clear();
+                    }
+                    in_plate = false;
+                    plate_matches = None;
+                }
+                Ok(Event::Eof) => break,
+                Err(_) => break,
+                _ => {}
+            }
+            buf.clear();
+        }
+
+        bands.sort_by(|a, b| {
+            a.top_z
+                .partial_cmp(&b.top_z)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+
+        let mut deduped: Vec<LayerColorBand> = Vec::with_capacity(bands.len());
+        for band in bands {
+            if let Some(last) = deduped.last_mut() {
+                if (last.top_z - band.top_z).abs() < 1e-4 {
+                    *last = band;
+                    continue;
+                }
+            }
+            deduped.push(band);
+        }
+        deduped
     }
 
     fn load_object_files_cache(
@@ -593,6 +862,22 @@ impl QuickXmlPlateExtractor {
         Ok(cache)
     }
 
+    fn resolve_color_hex(
+        extruder_idx: usize,
+        filament_colors: &[String],
+        fallback_hex: Option<&str>,
+    ) -> String {
+        if let Some(raw) = filament_colors.get(extruder_idx.saturating_sub(1)) {
+            if let Some(norm) = normalize_color_hex(raw) {
+                return norm;
+            }
+        }
+        if let Some(fb) = fallback_hex.and_then(normalize_color_hex) {
+            return fb;
+        }
+        FALLBACK_PALETTE[extruder_idx.saturating_sub(1) % FALLBACK_PALETTE.len()].to_string()
+    }
+
     fn collect_plate_parts(
         parsed_model: &Parsed3dModel,
         model_settings: Option<&ParsedModelSettings>,
@@ -601,22 +886,39 @@ impl QuickXmlPlateExtractor {
         source_bed: BedBounds,
         target_spec: &PrinterProfileSpec,
         filament_colors: &[String],
+        layer_color_changes: &[LayerColorBand],
         recenter_if_different_bed: bool,
+        build_geometry: bool,
     ) -> (Vec<MeshPartData>, PlateDimensions) {
         let source_spacing =
             Self::detect_source_plate_spacing(&parsed_model.application, source_bed.width());
 
-        struct RawPart {
+        struct CollectedSourcePart<'a> {
             name: String,
-            color_hex: String,
-            extruder_index: usize,
-            vertices: Vec<[f64; 3]>,
-            indices: Vec<u32>,
+            default_extruder: usize,
+            flip_winding: bool,
+            world_verts: Vec<[f64; 3]>,
+            triangles: &'a [ParsedTriangle],
+            color_groups: &'a HashMap<String, Vec<String>>,
         }
 
-        let mut raw_parts: Vec<RawPart> = Vec::new();
+        let mut source_parts: Vec<CollectedSourcePart<'_>> = Vec::new();
         let mut world_min = [f64::INFINITY; 3];
         let mut world_max = [f64::NEG_INFINITY; 3];
+
+        let mut push_world_verts = |verts: &[[f64; 3]],
+                                    apply_transform: &dyn Fn([f64; 3]) -> [f64; 3]| {
+            let mut out = Vec::with_capacity(verts.len());
+            for &v in verts {
+                let wp = apply_transform(v);
+                for i in 0..3 {
+                    world_min[i] = world_min[i].min(wp[i]);
+                    world_max[i] = world_max[i].max(wp[i]);
+                }
+                out.push(wp);
+            }
+            out
+        };
 
         for (obj_id, inst_idx) in instances {
             let Some(build_item) = parsed_model
@@ -637,37 +939,58 @@ impl QuickXmlPlateExtractor {
             let default_name = obj_meta
                 .map(|m| m.name.clone())
                 .unwrap_or_else(|| format!("Objeto {obj_id}"));
+            let item_det = build_item.transform.determinant();
 
             if res_obj.components.is_empty() && !res_obj.inline_vertices.is_empty() {
-                let mut verts = Vec::with_capacity(res_obj.inline_vertices.len());
-                for &v in &res_obj.inline_vertices {
-                    let wp = build_item.transform.apply(v);
-                    for i in 0..3 {
-                        world_min[i] = world_min[i].min(wp[i]);
-                        world_max[i] = world_max[i].max(wp[i]);
-                    }
-                    verts.push(wp);
-                }
-                let indices: Vec<u32> = res_obj
-                    .inline_triangles
-                    .iter()
-                    .flat_map(|t| [t[0], t[1], t[2]])
-                    .collect();
-                let color_hex = filament_colors
-                    .get(default_extruder.saturating_sub(1))
-                    .cloned()
-                    .unwrap_or_else(|| "#d97706".to_string());
-                raw_parts.push(RawPart {
+                let world_verts = push_world_verts(&res_obj.inline_vertices, &|v| {
+                    build_item.transform.apply(v)
+                });
+                source_parts.push(CollectedSourcePart {
                     name: default_name,
-                    color_hex,
-                    extruder_index: default_extruder,
-                    vertices: verts,
-                    indices,
+                    default_extruder,
+                    flip_winding: item_det < 0.0,
+                    world_verts,
+                    triangles: &res_obj.inline_triangles,
+                    color_groups: &parsed_model.color_groups,
                 });
                 continue;
             }
 
             for comp in &res_obj.components {
+                let part_meta = obj_meta.and_then(|m| m.parts.get(&comp.object_id));
+                if let Some(pm) = part_meta {
+                    if is_non_printable_subtype(&pm.subtype) {
+                        continue;
+                    }
+                }
+
+                let extruder_idx = part_meta
+                    .and_then(|p| p.extruder)
+                    .unwrap_or(default_extruder);
+                let part_name = part_meta
+                    .map(|p| p.name.clone())
+                    .unwrap_or_else(|| default_name.clone());
+                let flip_winding = (comp.transform.determinant() * item_det) < 0.0;
+
+                if comp.path.trim().is_empty() {
+                    if let Some(local_obj) = parsed_model.resources.get(&comp.object_id) {
+                        if !local_obj.inline_vertices.is_empty() {
+                            let world_verts = push_world_verts(&local_obj.inline_vertices, &|v| {
+                                build_item.transform.apply(comp.transform.apply(v))
+                            });
+                            source_parts.push(CollectedSourcePart {
+                                name: part_name,
+                                default_extruder: extruder_idx,
+                                flip_winding,
+                                world_verts,
+                                triangles: &local_obj.inline_triangles,
+                                color_groups: &parsed_model.color_groups,
+                            });
+                        }
+                    }
+                    continue;
+                }
+
                 let norm_path = comp.path.trim_start_matches('/').to_string();
                 let Some(geom) = object_cache
                     .get(&comp.path)
@@ -677,44 +1000,21 @@ impl QuickXmlPlateExtractor {
                     continue;
                 };
 
-                let part_meta = obj_meta.and_then(|m| m.parts.get(&comp.object_id));
-                let extruder_idx = part_meta
-                    .and_then(|p| p.extruder)
-                    .unwrap_or(default_extruder);
-                let part_name = part_meta
-                    .map(|p| p.name.clone())
-                    .unwrap_or_else(|| default_name.clone());
-                let color_hex = filament_colors
-                    .get(extruder_idx.saturating_sub(1))
-                    .cloned()
-                    .unwrap_or_else(|| "#d97706".to_string());
-
-                let mut verts = Vec::with_capacity(geom.vertices.len());
-                for &v in &geom.vertices {
-                    let local_p = comp.transform.apply(v);
-                    let wp = build_item.transform.apply(local_p);
-                    for i in 0..3 {
-                        world_min[i] = world_min[i].min(wp[i]);
-                        world_max[i] = world_max[i].max(wp[i]);
-                    }
-                    verts.push(wp);
-                }
-                let indices: Vec<u32> = geom
-                    .triangles
-                    .iter()
-                    .flat_map(|t| [t[0], t[1], t[2]])
-                    .collect();
-                raw_parts.push(RawPart {
+                let world_verts = push_world_verts(&geom.vertices, &|v| {
+                    build_item.transform.apply(comp.transform.apply(v))
+                });
+                source_parts.push(CollectedSourcePart {
                     name: part_name,
-                    color_hex,
-                    extruder_index: extruder_idx,
-                    vertices: verts,
-                    indices,
+                    default_extruder: extruder_idx,
+                    flip_winding,
+                    world_verts,
+                    triangles: &geom.triangles,
+                    color_groups: &geom.color_groups,
                 });
             }
         }
 
-        if raw_parts.is_empty() || !world_min[0].is_finite() {
+        if source_parts.is_empty() || !world_min[0].is_finite() {
             return (
                 Vec::new(),
                 PlateDimensions {
@@ -781,40 +1081,189 @@ impl QuickXmlPlateExtractor {
             && local_max_y <= bed_max_y + 0.5
             && height_mm <= target_spec.bed_height + 0.5;
 
-        let mesh_parts = raw_parts
-            .into_iter()
-            .map(|rp| {
-                // Convertir de Z-arriba (3MF) a Y-arriba (Three.js) centrado en la cama
-                let mut positions = Vec::with_capacity(rp.vertices.len() * 3);
-                for [vx, vy, vz] in rp.vertices {
-                    let lx = (vx + dx - dst_cx) as f32;
-                    let ly = (vz + dz) as f32;
-                    let lz = -(vy + dy - dst_cy) as f32;
-                    positions.push(lx);
-                    positions.push(ly);
-                    positions.push(lz);
-                }
-                MeshPartData {
-                    part_name: rp.name,
-                    color_hex: rp.color_hex,
-                    extruder_index: rp.extruder_index,
-                    positions,
-                    indices: rp.indices,
-                }
-            })
-            .collect();
+        let plate_dims = PlateDimensions {
+            width_mm: (width_mm * 10.0).round() / 10.0,
+            depth_mm: (depth_mm * 10.0).round() / 10.0,
+            height_mm: (height_mm * 10.0).round() / 10.0,
+            margin_x_mm: (margin_x_mm * 10.0).round() / 10.0,
+            margin_y_mm: (margin_y_mm * 10.0).round() / 10.0,
+            fits_bed,
+        };
 
-        (
-            mesh_parts,
-            PlateDimensions {
-                width_mm: (width_mm * 10.0).round() / 10.0,
-                depth_mm: (depth_mm * 10.0).round() / 10.0,
-                height_mm: (height_mm * 10.0).round() / 10.0,
-                margin_x_mm: (margin_x_mm * 10.0).round() / 10.0,
-                margin_y_mm: (margin_y_mm * 10.0).round() / 10.0,
-                fits_bed,
-            },
-        )
+        if !build_geometry {
+            return (Vec::new(), plate_dims);
+        }
+
+        let to_three_coords = |[vx, vy, vz]: [f64; 3]| -> [f32; 3] {
+            [
+                (vx + dx - dst_cx) as f32,
+                (vz + dz) as f32,
+                -(vy + dy - dst_cy) as f32,
+            ]
+        };
+
+        struct BucketBuilder {
+            extruder_index: usize,
+            color_hex: String,
+            vert_map: HashMap<[i64; 3], u32>,
+            positions: Vec<f32>,
+            indices: Vec<u32>,
+        }
+
+        impl BucketBuilder {
+            fn new(color_hex: String, extruder_index: usize) -> Self {
+                Self {
+                    extruder_index,
+                    color_hex,
+                    vert_map: HashMap::new(),
+                    positions: Vec::new(),
+                    indices: Vec::new(),
+                }
+            }
+
+            fn push_tri(&mut self, tri: [[f64; 3]; 3], flip: bool, to_three: &dyn Fn([f64; 3]) -> [f32; 3]) {
+                let ordered = if flip {
+                    [tri[0], tri[2], tri[1]]
+                } else {
+                    tri
+                };
+                for v in ordered {
+                    let key = [
+                        (v[0] * 10000.0).round() as i64,
+                        (v[1] * 10000.0).round() as i64,
+                        (v[2] * 10000.0).round() as i64,
+                    ];
+                    let idx = *self.vert_map.entry(key).or_insert_with(|| {
+                        let new_idx = (self.positions.len() / 3) as u32;
+                        let p = to_three(v);
+                        self.positions.extend_from_slice(&p);
+                        new_idx
+                    });
+                    self.indices.push(idx);
+                }
+            }
+        }
+
+        let mut mesh_parts = Vec::new();
+
+        for sp in source_parts {
+            let has_per_tri_attr = sp
+                .triangles
+                .iter()
+                .any(|t| t.paint_color.is_some() || t.pid.is_some());
+
+            if !has_per_tri_attr && layer_color_changes.is_empty() {
+                let color_hex = Self::resolve_color_hex(sp.default_extruder, filament_colors, None);
+                let mut positions = Vec::with_capacity(sp.world_verts.len() * 3);
+                for v in sp.world_verts {
+                    positions.extend_from_slice(&to_three_coords(v));
+                }
+                let mut indices = Vec::with_capacity(sp.triangles.len() * 3);
+                for t in sp.triangles {
+                    if sp.flip_winding {
+                        indices.extend_from_slice(&[t.indices[0], t.indices[2], t.indices[1]]);
+                    } else {
+                        indices.extend_from_slice(&t.indices);
+                    }
+                }
+                mesh_parts.push(MeshPartData {
+                    part_name: sp.name,
+                    color_hex,
+                    extruder_index: sp.default_extruder,
+                    positions,
+                    indices,
+                });
+                continue;
+            }
+
+            let mut buckets: BTreeMap<(String, usize), BucketBuilder> = BTreeMap::new();
+            let v_len = sp.world_verts.len();
+
+            for tri in sp.triangles {
+                let [i0, i1, i2] = [tri.indices[0] as usize, tri.indices[1] as usize, tri.indices[2] as usize];
+                if i0 >= v_len || i1 >= v_len || i2 >= v_len {
+                    continue;
+                }
+                let verts = [sp.world_verts[i0], sp.world_verts[i1], sp.world_verts[i2]];
+
+                if let Some(ref pc) = tri.paint_color {
+                    if let Some(ext) = is_simple_unsplit_paint_color(pc, sp.default_extruder) {
+                        let col = Self::resolve_color_hex(ext, filament_colors, None);
+                        let bucket = buckets
+                            .entry((col.clone(), ext))
+                            .or_insert_with(|| BucketBuilder::new(col, ext));
+                        bucket.push_tri(verts, sp.flip_winding, &to_three_coords);
+                    } else {
+                        for sub in decode_paint_color(pc, verts, sp.default_extruder) {
+                            let col = Self::resolve_color_hex(sub.extruder, filament_colors, None);
+                            let bucket = buckets
+                                .entry((col.clone(), sub.extruder))
+                                .or_insert_with(|| BucketBuilder::new(col, sub.extruder));
+                            bucket.push_tri(sub.verts, sp.flip_winding, &to_three_coords);
+                        }
+                    }
+                } else if !layer_color_changes.is_empty() {
+                    for (sub_tri, band_opt) in
+                        split_triangle_by_z_bands(verts, world_min[2], layer_color_changes)
+                    {
+                        let (col, ext) = if let Some(bidx) = band_opt {
+                            let band = &layer_color_changes[bidx];
+                            let ext = band.extruder.unwrap_or(sp.default_extruder);
+                            let col = band
+                                .color_hex
+                                .clone()
+                                .unwrap_or_else(|| Self::resolve_color_hex(ext, filament_colors, None));
+                            (col, ext)
+                        } else {
+                            (
+                                Self::resolve_color_hex(sp.default_extruder, filament_colors, None),
+                                sp.default_extruder,
+                            )
+                        };
+                        let bucket = buckets
+                            .entry((col.clone(), ext))
+                            .or_insert_with(|| BucketBuilder::new(col, ext));
+                        bucket.push_tri(sub_tri, sp.flip_winding, &to_three_coords);
+                    }
+                } else if let (Some(ref pid), Some(p1)) = (&tri.pid, tri.p1) {
+                    let cg_color = sp
+                        .color_groups
+                        .get(pid)
+                        .and_then(|list| list.get(p1))
+                        .map(|s| s.as_str());
+                    let col = if filament_colors.is_empty() {
+                        Self::resolve_color_hex(sp.default_extruder, &[], cg_color)
+                    } else {
+                        Self::resolve_color_hex(sp.default_extruder, filament_colors, cg_color)
+                    };
+                    let bucket = buckets
+                        .entry((col.clone(), sp.default_extruder))
+                        .or_insert_with(|| BucketBuilder::new(col, sp.default_extruder));
+                    bucket.push_tri(verts, sp.flip_winding, &to_three_coords);
+                } else {
+                    let col = Self::resolve_color_hex(sp.default_extruder, filament_colors, None);
+                    let bucket = buckets
+                        .entry((col.clone(), sp.default_extruder))
+                        .or_insert_with(|| BucketBuilder::new(col, sp.default_extruder));
+                    bucket.push_tri(verts, sp.flip_winding, &to_three_coords);
+                }
+            }
+
+            for ((_, _), bucket) in buckets {
+                if bucket.indices.is_empty() {
+                    continue;
+                }
+                mesh_parts.push(MeshPartData {
+                    part_name: sp.name.clone(),
+                    color_hex: bucket.color_hex,
+                    extruder_index: bucket.extruder_index,
+                    positions: bucket.positions,
+                    indices: bucket.indices,
+                });
+            }
+        }
+
+        (mesh_parts, plate_dims)
     }
 }
 
@@ -847,7 +1296,9 @@ impl PlateMeshExtractor for QuickXmlPlateExtractor {
                     source_bed,
                     target_spec,
                     &[],
+                    &[],
                     recenter_if_different_bed,
+                    false,
                 );
                 let thumb = pm
                     .thumbnail_file
@@ -885,7 +1336,9 @@ impl PlateMeshExtractor for QuickXmlPlateExtractor {
                 source_bed,
                 target_spec,
                 &[],
+                &[],
                 recenter_if_different_bed,
+                false,
             );
             let thumb = entries
                 .get("Metadata/plate_1.png")
@@ -926,6 +1379,7 @@ impl PlateMeshExtractor for QuickXmlPlateExtractor {
             .map(|b| Self::parse_model_settings(b))
             .transpose()?;
         let object_cache = Self::load_object_files_cache(entries)?;
+        let layer_color_changes = Self::parse_layer_color_changes(entries, plate_id);
 
         let instances: Vec<(String, usize)> = model_settings
             .as_ref()
@@ -947,7 +1401,9 @@ impl PlateMeshExtractor for QuickXmlPlateExtractor {
             source_bed,
             target_spec,
             filament_colors,
+            &layer_color_changes,
             recenter_if_different_bed,
+            true,
         );
 
         Ok(PlateMeshPayload {

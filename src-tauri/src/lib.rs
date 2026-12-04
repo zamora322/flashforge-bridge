@@ -857,4 +857,255 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&tmp_dir);
     }
+
+    #[test]
+    fn test_paint_color_decoder_leaves_and_subdivision() {
+        use crate::infrastructure::paint_decoder::decode_paint_color;
+
+        let tri = [[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 10.0, 0.0]];
+
+        assert_eq!(decode_paint_color("4", tri, 3)[0].extruder, 1);
+        assert_eq!(decode_paint_color("8", tri, 3)[0].extruder, 2);
+        assert_eq!(decode_paint_color("0C", tri, 1)[0].extruder, 3);
+        assert_eq!(decode_paint_color("1C", tri, 1)[0].extruder, 4);
+        assert_eq!(decode_paint_color("5C", tri, 1)[0].extruder, 8);
+        assert_eq!(decode_paint_color("0", tri, 5)[0].extruder, 5);
+
+        // "841": raiz 0x1 (split_sides=1, special_side=0) con hijos inversos 0x4 (ext 1) y 0x8 (ext 2)
+        let subs = decode_paint_color("841", tri, 3);
+        assert_eq!(subs.len(), 2);
+        let exts: Vec<usize> = subs.iter().map(|s| s.extruder).collect();
+        assert!(exts.contains(&1));
+        assert!(exts.contains(&2));
+
+        let area = |t: [[f64; 3]; 3]| -> f64 {
+            let ab = [t[1][0] - t[0][0], t[1][1] - t[0][1], t[1][2] - t[0][2]];
+            let ac = [t[2][0] - t[0][0], t[2][1] - t[0][1], t[2][2] - t[0][2]];
+            let cx = ab[1] * ac[2] - ab[2] * ac[1];
+            let cy = ab[2] * ac[0] - ab[0] * ac[2];
+            let cz = ab[0] * ac[1] - ab[1] * ac[0];
+            0.5 * (cx * cx + cy * cy + cz * cz).sqrt()
+        };
+        let total_sub_area: f64 = subs.iter().map(|s| area(s.verts)).sum();
+        assert!((total_sub_area - area(tri)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn test_extract_plate_mesh_multicolor_paint_and_extruder_inheritance() {
+        use std::io::Write;
+
+        let container = AppContainer::build().unwrap();
+        let tmp_dir = std::env::temp_dir().join("ff_bridge_test_paint_inherit");
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+        let src = tmp_dir.join("painted.3mf");
+
+        let mut settings = Map::new();
+        settings.insert(
+            "printable_area".into(),
+            json!(["0x0", "256x0", "256x256", "0x256"]),
+        );
+        settings.insert(
+            "filament_colour".into(),
+            json!(["#000000", "#FFFFFF", "#EC4899", "#38BDF8"]),
+        );
+        settings.insert("filament_type".into(), json!(["PLA", "PLA", "PLA", "PLA"]));
+
+        let model_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06">
+  <resources>
+    <object id="10" type="model">
+      <components>
+        <component p:path="/3D/Objects/object_1.model" objectid="1" transform="1 0 0 0 1 0 0 0 1 0 0 0"/>
+        <component p:path="/3D/Objects/object_1.model" objectid="2" transform="1 0 0 0 1 0 0 0 1 0 0 0"/>
+      </components>
+    </object>
+  </resources>
+  <build>
+    <item objectid="10" transform="1 0 0 0 1 0 0 0 1 128 128 0"/>
+  </build>
+</model>"#;
+
+        let obj_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+  <resources>
+    <object id="1" type="model">
+      <mesh>
+        <vertices>
+          <vertex x="0" y="0" z="0"/>
+          <vertex x="20" y="0" z="0"/>
+          <vertex x="20" y="20" z="0"/>
+          <vertex x="0" y="20" z="0"/>
+          <vertex x="10" y="10" z="15"/>
+        </vertices>
+        <triangles>
+          <triangle v1="0" v2="1" v3="2" paint_color="4"/>
+          <triangle v1="0" v2="2" v3="3" paint_color="8"/>
+          <triangle v1="0" v2="1" v3="4" paint_color="1C"/>
+          <triangle v1="2" v2="3" v3="4"/>
+        </triangles>
+      </mesh>
+    </object>
+    <object id="2" type="model">
+      <mesh>
+        <vertices>
+          <vertex x="50" y="50" z="0"/>
+          <vertex x="90" y="50" z="0"/>
+          <vertex x="50" y="90" z="0"/>
+        </vertices>
+        <triangles>
+          <triangle v1="0" v2="1" v3="2"/>
+        </triangles>
+      </mesh>
+    </object>
+  </resources>
+</model>"#;
+
+        let model_settings_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<config>
+  <object id="10">
+    <metadata key="name" value="MultiPart"/>
+    <metadata key="extruder" value="3"/>
+    <part id="1" subtype="normal_part">
+      <metadata key="name" value="MainBody"/>
+      <metadata key="extruder" value="0"/>
+    </part>
+    <part id="2" subtype="modifier_part">
+      <metadata key="name" value="HiddenModifier"/>
+      <metadata key="extruder" value="1"/>
+    </part>
+  </object>
+  <plate>
+    <metadata key="plater_id" value="1"/>
+    <model_instance>
+      <metadata key="object_id" value="10"/>
+      <metadata key="instance_id" value="0"/>
+    </model_instance>
+  </plate>
+</config>"#;
+
+        {
+            let f = std::fs::File::create(&src).unwrap();
+            let mut w = zip::ZipWriter::new(f);
+            let opts = zip::write::SimpleFileOptions::default();
+            w.start_file("3D/3dmodel.model", opts).unwrap();
+            w.write_all(model_xml.as_bytes()).unwrap();
+            w.start_file("3D/Objects/object_1.model", opts).unwrap();
+            w.write_all(obj_xml.as_bytes()).unwrap();
+            w.start_file("Metadata/model_settings.config", opts).unwrap();
+            w.write_all(model_settings_xml.as_bytes()).unwrap();
+            w.start_file("Metadata/project_settings.config", opts).unwrap();
+            w.write_all(serde_json::to_string_pretty(&settings).unwrap().as_bytes())
+                .unwrap();
+            w.finish().unwrap();
+        }
+
+        let mesh = container
+            .inspect_service
+            .extract_plate_mesh(&src, 1, &ConversionOptions::default())
+            .unwrap();
+
+        let colors: Vec<&str> = mesh.parts.iter().map(|p| p.color_hex.as_str()).collect();
+        assert!(colors.contains(&"#000000"));
+        assert!(colors.contains(&"#FFFFFF"));
+        assert!(colors.contains(&"#EC4899"));
+        assert!(colors.contains(&"#38BDF8"));
+        assert!(!mesh.parts.iter().any(|p| p.part_name == "HiddenModifier"));
+        // Como modifier_part en x=90 queda fuera, el ancho debe ser solo MainBody (20 mm)
+        assert!((mesh.dimensions.width_mm - 20.0).abs() < 0.1);
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn test_extract_plate_mesh_layer_color_changes() {
+        use std::io::Write;
+
+        let container = AppContainer::build().unwrap();
+        let tmp_dir = std::env::temp_dir().join("ff_bridge_test_layer_colors");
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+        let src = tmp_dir.join("layer_colors.3mf");
+
+        let mut settings = Map::new();
+        settings.insert(
+            "printable_area".into(),
+            json!(["0x0", "256x0", "256x256", "0x256"]),
+        );
+        settings.insert(
+            "filament_colour".into(),
+            json!(["#111827", "#FFFFFF", "#EC4899"]),
+        );
+        settings.insert("filament_type".into(), json!(["PLA", "PLA", "PLA"]));
+
+        let model_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+  <resources>
+    <object id="1" type="model">
+      <mesh>
+        <vertices>
+          <vertex x="0" y="0" z="0"/>
+          <vertex x="10" y="0" z="0"/>
+          <vertex x="0" y="0" z="10"/>
+          <vertex x="10" y="0" z="10"/>
+        </vertices>
+        <triangles>
+          <triangle v1="0" v2="1" v3="2"/>
+          <triangle v1="1" v2="3" v3="2"/>
+        </triangles>
+      </mesh>
+    </object>
+  </resources>
+  <build>
+    <item objectid="1" transform="1 0 0 0 1 0 0 0 1 128 128 0"/>
+  </build>
+</model>"#;
+
+        let custom_gcode_xml = r##"<?xml version="1.0" encoding="utf-8"?>
+<custom_gcodes_per_layer>
+  <plate>
+    <plate_info id="1"/>
+    <layer top_z="5.0" type="2" extruder="3" color="#EC4899"/>
+  </plate>
+</custom_gcodes_per_layer>"##;
+
+        {
+            let f = std::fs::File::create(&src).unwrap();
+            let mut w = zip::ZipWriter::new(f);
+            let opts = zip::write::SimpleFileOptions::default();
+            w.start_file("3D/3dmodel.model", opts).unwrap();
+            w.write_all(model_xml.as_bytes()).unwrap();
+            w.start_file("Metadata/custom_gcode_per_layer.xml", opts).unwrap();
+            w.write_all(custom_gcode_xml.as_bytes()).unwrap();
+            w.start_file("Metadata/project_settings.config", opts).unwrap();
+            w.write_all(serde_json::to_string_pretty(&settings).unwrap().as_bytes())
+                .unwrap();
+            w.finish().unwrap();
+        }
+
+        let mesh = container
+            .inspect_service
+            .extract_plate_mesh(&src, 1, &ConversionOptions::default())
+            .unwrap();
+
+        assert_eq!(mesh.parts.len(), 2);
+        let base_part = mesh.parts.iter().find(|p| p.color_hex == "#111827").unwrap();
+        let top_part = mesh.parts.iter().find(|p| p.color_hex == "#EC4899").unwrap();
+
+        let base_max_y = base_part
+            .positions
+            .chunks_exact(3)
+            .map(|p| p[1])
+            .fold(f32::NEG_INFINITY, f32::max);
+        let top_min_y = top_part
+            .positions
+            .chunks_exact(3)
+            .map(|p| p[1])
+            .fold(f32::INFINITY, f32::min);
+
+        assert!((base_max_y - 5.0).abs() < 0.01);
+        assert!((top_min_y - 5.0).abs() < 0.01);
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
 }
