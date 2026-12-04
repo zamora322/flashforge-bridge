@@ -95,7 +95,9 @@
     "top": "Top",
     "front": "Front",
     "autoRotate": "Auto rotate",
-    "loadingAria": "Loading"
+    "loadingAria": "Loading",
+    "optimizedPreview": "Optimized preview",
+    "optimizedPreviewTooltip": "High-density model ({{original}} triangles): preview simplified for smooth interaction. The exported .3mf keeps 100% of the original geometry."
   },
   "warnings": {
     "MULTI_COLOR_FILAMENT_CHANGE": "Detected {{count}} colors/filaments. All were preserved intact so {{printer}} can handle filament swaps.",

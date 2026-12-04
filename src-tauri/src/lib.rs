@@ -1469,4 +1469,229 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&tmp_dir);
     }
+
+    #[test]
+    fn test_matrix_mul_matches_sequential_apply() {
+        use crate::infrastructure::xml_parser::Matrix3mf;
+
+        let a = Matrix3mf {
+            m: [0.0, -1.2, 0.3, 0.8, 0.1, -0.5, 0.2, 0.7, 1.1, 15.5, -22.25, 9.0],
+        };
+        let b = Matrix3mf {
+            m: [-1.0, 0.4, 0.1, 0.2, 1.5, -0.3, 0.6, -0.2, 0.9, -4.0, 12.75, 3.5],
+        };
+        let ab = a.mul(&b);
+
+        for p in [
+            [0.0, 0.0, 0.0],
+            [1.0, -2.5, 7.25],
+            [-18.4, 42.1, -0.33],
+        ] {
+            let direct = ab.apply(p);
+            let seq = a.apply(b.apply(p));
+            for axis in 0..3 {
+                assert!(
+                    (direct[axis] - seq[axis]).abs() < 1e-9,
+                    "axis {axis} mismatch: {} vs {}",
+                    direct[axis],
+                    seq[axis]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_binary_ipc_mesh_encoding_roundtrip() {
+        use crate::domain::models::{MeshPartData, PlateDimensions, PlateMeshPayload};
+
+        let payload = PlateMeshPayload {
+            plate_id: 3,
+            dimensions: PlateDimensions {
+                width_mm: 88.5,
+                depth_mm: 64.0,
+                height_mm: 32.5,
+                margin_x_mm: 20.0,
+                margin_y_mm: 30.0,
+                fits_bed: true,
+            },
+            bed_size: [256.0, 256.0, 256.0],
+            is_simplified: true,
+            original_triangle_count: 350_000,
+            rendered_triangle_count: 2,
+            parts: vec![
+                MeshPartData {
+                    part_name: "Body".to_string(),
+                    color_hex: "#112233".to_string(),
+                    extruder_index: 1,
+                    positions: vec![0.0, 1.5, -2.25, 3.0, 4.0, 5.0, -1.0, 2.0, 3.0],
+                    indices: vec![0, 1, 2],
+                },
+                MeshPartData {
+                    part_name: "TrimXYZ".to_string(),
+                    color_hex: "#AABBCC".to_string(),
+                    extruder_index: 2,
+                    positions: vec![10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0, 90.0],
+                    indices: vec![2, 1, 0],
+                },
+            ],
+        };
+
+        let bytes = payload.encode_binary_ipc().unwrap();
+        assert_eq!(&bytes[0..4], b"FFM1");
+        let header_len = u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize;
+        let header: Value = serde_json::from_slice(&bytes[8..8 + header_len]).unwrap();
+        assert_eq!(header["plateId"].as_u64(), Some(3));
+        assert_eq!(header["isSimplified"].as_bool(), Some(true));
+        assert_eq!(header["originalTriangleCount"].as_u64(), Some(350_000));
+        assert_eq!(header["renderedTriangleCount"].as_u64(), Some(2));
+
+        let pad_len = (4 - ((8 + header_len) % 4)) % 4;
+        let mut offset = 8 + header_len + pad_len;
+        assert_eq!(offset % 4, 0);
+
+        for part in &payload.parts {
+            for &expected_f in &part.positions {
+                let got = f32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap());
+                assert!((got - expected_f).abs() < 1e-6);
+                offset += 4;
+            }
+            for &expected_i in &part.indices {
+                let got = u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap());
+                assert_eq!(got, expected_i);
+                offset += 4;
+            }
+        }
+        assert_eq!(offset, bytes.len());
+    }
+
+    #[test]
+    fn test_high_poly_plate_preview_simplifies_cleanly() {
+        use std::fmt::Write as _;
+
+        let container = AppContainer::build().unwrap();
+        let tmp_dir = std::env::temp_dir().join("ff_bridge_high_poly_test");
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+        let src = tmp_dir.join("DenseSculpt.3mf");
+
+        let n = 360usize; // 360 * 360 * 2 = 259,200 triangles (> 250,000 threshold)
+        let mut obj_xml = String::with_capacity(28 * 1024 * 1024);
+        obj_xml.push_str(
+            r#"<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources><object id="1" type="model"><mesh><vertices>"#,
+        );
+        for iy in 0..=n {
+            for ix in 0..=n {
+                let x = -40.0 + (ix as f64 / n as f64) * 80.0;
+                let y = -40.0 + (iy as f64 / n as f64) * 80.0;
+                let z = 2.5 + 2.5 * ((ix as f64 * 0.08).sin() * (iy as f64 * 0.08).cos());
+                let _ = write!(obj_xml, r#"<vertex x="{x:.3}" y="{y:.3}" z="{z:.3}"/>"#);
+            }
+        }
+        obj_xml.push_str("</vertices><triangles>");
+        let stride = n + 1;
+        for iy in 0..n {
+            for ix in 0..n {
+                let a = iy * stride + ix;
+                let b = a + 1;
+                let c = a + stride;
+                let d = c + 1;
+                if iy >= n / 2 {
+                    let _ = write!(
+                        obj_xml,
+                        r#"<triangle v1="{a}" v2="{b}" v3="{d}" paint_color="8"/><triangle v1="{a}" v2="{d}" v3="{c}" paint_color="8"/>"#
+                    );
+                } else {
+                    let _ = write!(
+                        obj_xml,
+                        r#"<triangle v1="{a}" v2="{b}" v3="{d}"/><triangle v1="{a}" v2="{d}" v3="{c}"/>"#
+                    );
+                }
+            }
+        }
+        obj_xml.push_str("</triangles></mesh></object></resources><build/></model>");
+
+        let mut entries = BTreeMap::new();
+        entries.insert("3D/Objects/object_1.model".to_string(), obj_xml.into_bytes());
+        entries.insert(
+            "3D/3dmodel.model".to_string(),
+            br#"<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06">
+  <metadata name="Application">BambuStudio-02.06.00.51</metadata>
+  <resources>
+    <object id="2" type="model">
+      <components>
+        <component p:path="/3D/Objects/object_1.model" objectid="1" transform="1 0 0 0 1 0 0 0 1 0 0 0"/>
+      </components>
+    </object>
+  </resources>
+  <build><item objectid="2" transform="1 0 0 0 1 0 0 0 1 128 128 0"/></build>
+</model>"#
+                .to_vec(),
+        );
+        entries.insert(
+            "Metadata/model_settings.config".to_string(),
+            br#"<?xml version="1.0" encoding="UTF-8"?>
+<config>
+  <object id="2"><metadata key="name" value="DenseSculpt"/><metadata key="extruder" value="1"/></object>
+  <plate>
+    <metadata key="plater_id" value="1"/>
+    <model_instance><metadata key="object_id" value="2"/><metadata key="instance_id" value="0"/></model_instance>
+  </plate>
+</config>"#
+                .to_vec(),
+        );
+        let mut settings = Map::new();
+        settings.insert("printable_area".into(), json!(["0x0", "256x0", "256x256", "0x256"]));
+        settings.insert("filament_colour".into(), json!(["#111111", "#FF5500"]));
+        settings.insert("filament_type".into(), json!(["PLA", "PLA"]));
+        entries.insert(
+            "Metadata/project_settings.config".to_string(),
+            serde_json::to_vec_pretty(&settings).unwrap(),
+        );
+
+        ZipThreeMfArchiveStore.write_archive(&src, &entries).unwrap();
+
+        let inspected = container
+            .inspect_service
+            .inspect_file(&src, &ConversionOptions::default())
+            .unwrap();
+        assert_eq!(inspected.plates.len(), 1);
+        assert!((inspected.plates[0].dimensions.width_mm - 80.0).abs() < 0.2);
+        assert!((inspected.plates[0].dimensions.depth_mm - 80.0).abs() < 0.2);
+
+        let mesh = container
+            .inspect_service
+            .extract_plate_mesh(&src, 1, &ConversionOptions::default())
+            .unwrap();
+        assert!(mesh.is_simplified);
+        assert_eq!(mesh.original_triangle_count, 259_200);
+        assert!(
+            mesh.rendered_triangle_count > 10_000
+                && mesh.rendered_triangle_count < mesh.original_triangle_count,
+            "Unexpected rendered count: {}",
+            mesh.rendered_triangle_count
+        );
+        assert!(mesh.parts.iter().any(|p| p.color_hex == "#111111"));
+        assert!(mesh.parts.iter().any(|p| p.color_hex == "#FF5500"));
+
+        let converted = container
+            .convert_service
+            .convert_file(
+                &src,
+                &ConversionOptions {
+                    output_dir: Some(tmp_dir.to_string_lossy().to_string()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let out_entries = ZipThreeMfArchiveStore
+            .read_archive(Path::new(&converted.output_path))
+            .unwrap();
+        assert_eq!(
+            entries.get("3D/Objects/object_1.model"),
+            out_entries.get("3D/Objects/object_1.model")
+        );
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
 }

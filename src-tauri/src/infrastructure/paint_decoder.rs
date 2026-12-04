@@ -183,6 +183,75 @@ pub fn is_simple_unsplit_paint_color(hex: &str, default_extruder: usize) -> Opti
     Some(ext)
 }
 
+fn accumulate_leaf_counts(
+    cursor: &mut ReverseHexCursor<'_>,
+    default_extruder: usize,
+    counts: &mut [u32; 16],
+    overflow: &mut (usize, u32),
+) {
+    let Some(code) = cursor.next_nibble() else {
+        let slot = default_extruder.min(15);
+        counts[slot] += 1;
+        return;
+    };
+    let split_sides = code & 0b0011;
+    let upper = (code >> 2) & 0b0011;
+    if split_sides == 0 {
+        let ext = match upper {
+            0 => default_extruder,
+            1 => 1,
+            2 => 2,
+            _ => cursor
+                .next_nibble()
+                .map(|e| 3 + e as usize)
+                .unwrap_or(default_extruder),
+        };
+        if ext < 16 {
+            counts[ext] += 1;
+        } else {
+            overflow.1 += 1;
+            overflow.0 = ext;
+        }
+        return;
+    }
+
+    let child_count = (split_sides as usize) + 1;
+    for _ in 0..child_count {
+        accumulate_leaf_counts(cursor, default_extruder, counts, overflow);
+    }
+}
+
+/// Obtiene el extrusor dominante de `paint_color` sin asignar sub-triangulos (para previews simplificadas).
+pub fn dominant_paint_extruder(hex: &str, default_extruder: usize) -> usize {
+    if hex.trim().is_empty() {
+        return default_extruder;
+    }
+    if let Some(ext) = is_simple_unsplit_paint_color(hex, default_extruder) {
+        return ext;
+    }
+    let mut cursor = ReverseHexCursor::new(hex);
+    let mut counts = [0u32; 16];
+    let mut overflow = (default_extruder, 0u32);
+    accumulate_leaf_counts(&mut cursor, default_extruder, &mut counts, &mut overflow);
+
+    let mut best_ext = default_extruder;
+    let mut best_count = 0u32;
+    for (ext, &cnt) in counts.iter().enumerate() {
+        if cnt > best_count {
+            best_count = cnt;
+            best_ext = ext;
+        }
+    }
+    if overflow.1 > best_count {
+        best_ext = overflow.0;
+    }
+    if best_ext == 0 {
+        default_extruder
+    } else {
+        best_ext
+    }
+}
+
 /// Decodifica la cadena hexadecimal `paint_color` de Bambu Studio / OrcaSlicer / PrusaSlicer
 /// en uno o mas sub-triangulos etiquetados con su extrusor (base 1).
 pub fn decode_paint_color(

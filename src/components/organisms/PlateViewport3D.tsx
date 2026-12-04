@@ -13,6 +13,8 @@ interface PlateViewport3DProps {
   loadingLabel: string;
   cameraPreset: CameraPreset;
   autoRotate: boolean;
+  simplifiedBadgeLabel?: string;
+  simplifiedBadgeTooltip?: string;
 }
 
 function createPeiBedTexture(
@@ -163,6 +165,8 @@ export const PlateViewport3D: React.FC<PlateViewport3DProps> = ({
   loadingLabel,
   cameraPreset,
   autoRotate,
+  simplifiedBadgeLabel,
+  simplifiedBadgeTooltip,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
@@ -435,20 +439,19 @@ export const PlateViewport3D: React.FC<PlateViewport3DProps> = ({
       const rawGeo = new THREE.BufferGeometry();
       rawGeo.setAttribute(
         "position",
-        new THREE.Float32BufferAttribute(part.positions, 3)
+        new THREE.BufferAttribute(part.positions, 3)
       );
-      rawGeo.setIndex(part.indices);
+      rawGeo.setIndex(new THREE.BufferAttribute(part.indices, 1));
 
       const triCount = part.indices.length / 3;
       let geo: THREE.BufferGeometry;
-      if (triCount <= 350_000) {
+      if (!meshPayload.isSimplified && triCount <= 80_000) {
         geo = toCreasedNormals(rawGeo, Math.PI / 5);
         if (geo !== rawGeo) {
           rawGeo.dispose();
         }
       } else {
-        geo = rawGeo.toNonIndexed();
-        rawGeo.dispose();
+        geo = rawGeo;
         geo.computeVertexNormals();
       }
 
@@ -579,6 +582,15 @@ export const PlateViewport3D: React.FC<PlateViewport3DProps> = ({
         }}
       />
       <div ref={containerRef} className="h-full w-full" />
+      {meshPayload?.isSimplified && simplifiedBadgeLabel && !loading && (
+        <div
+          title={simplifiedBadgeTooltip}
+          className="pointer-events-auto absolute left-4 top-3 z-10 inline-flex items-center gap-1.5 rounded-full border border-[#252a36] bg-[#111319]/85 px-3 py-1 text-[11px] font-medium text-[#94a3b8] backdrop-blur-sm"
+        >
+          <span className="h-1.5 w-1.5 rounded-full bg-[#38bdf8]" />
+          {simplifiedBadgeLabel}
+        </div>
+      )}
       {loading && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#0b0c10]/45 backdrop-blur-[1px]">
           <div className="flex items-center gap-2.5 rounded-xl border border-[#252a36] bg-[#111319]/95 px-4 py-2.5 text-xs text-[#f1f5f9]">

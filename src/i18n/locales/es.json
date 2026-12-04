@@ -95,7 +95,9 @@
     "top": "Desde arriba",
     "front": "De frente",
     "autoRotate": "Girar sola",
-    "loadingAria": "Cargando"
+    "loadingAria": "Cargando",
+    "optimizedPreview": "Vista previa optimizada",
+    "optimizedPreviewTooltip": "Modelo de alta densidad ({{original}} triángulos): vista previa simplificada para mayor fluidez. El archivo .3mf exportado conserva el 100% de la geometría original."
   },
   "warnings": {
     "MULTI_COLOR_FILAMENT_CHANGE": "Se detectaron {{count}} colores/filamentos. Todos se conservaron intactos para que {{printer}} gestione el cambio de filamento.",

@@ -81,14 +81,17 @@ export interface MeshPartData {
   partName: string;
   colorHex: string;
   extruderIndex: number;
-  positions: number[];
-  indices: number[];
+  positions: Float32Array;
+  indices: Uint32Array;
 }
 
 export interface PlateMeshPayload {
   plateId: number;
   dimensions: PlateDimensions;
   bedSize: [number, number, number];
+  isSimplified: boolean;
+  originalTriangleCount: number;
+  renderedTriangleCount: number;
   parts: MeshPartData[];
 }
 

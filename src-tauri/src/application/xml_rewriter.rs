@@ -73,19 +73,14 @@ impl QuickXmlModelTransformer {
         groups
     }
 
-    fn compute_item_deltas(
-        entries: &BTreeMap<String, Vec<u8>>,
+    fn compute_item_deltas_from_bounds(
         parsed_info: &Parsed3dModel,
+        model_settings: Option<&ParsedModelSettings>,
+        instance_world_bounds: &HashMap<(String, usize), ([f64; 3], [f64; 3])>,
         source_bed: BedBounds,
         target_spec: &PrinterProfileSpec,
         recenter_if_different_bed: bool,
-    ) -> Result<(HashMap<(String, usize), (f64, f64)>, bool), ConverterError> {
-        let model_settings = entries
-            .get("Metadata/model_settings.config")
-            .map(|b| QuickXmlPlateExtractor::parse_model_settings(b))
-            .transpose()?;
-        let object_cache = QuickXmlPlateExtractor::load_object_files_cache(entries)?;
-
+    ) -> (HashMap<(String, usize), (f64, f64)>, bool) {
         let source_spacing_x = QuickXmlPlateExtractor::detect_source_plate_spacing(
             &parsed_info.application,
             source_bed.width(),
@@ -97,7 +92,7 @@ impl QuickXmlModelTransformer {
 
         let plate_groups = Self::build_plate_groups(
             parsed_info,
-            model_settings.as_ref(),
+            model_settings,
             source_bed,
             source_spacing_x,
             source_spacing_y,
@@ -117,10 +112,8 @@ impl QuickXmlModelTransformer {
 
         for group in &plate_groups {
             let (bbox_cx, bbox_cy) = if let Some((min_p, max_p)) =
-                QuickXmlPlateExtractor::compute_plate_world_bounds(
-                    parsed_info,
-                    model_settings.as_ref(),
-                    &object_cache,
+                QuickXmlPlateExtractor::compute_plate_bounds_from_map(
+                    instance_world_bounds,
                     group,
                 ) {
                 (
@@ -194,66 +187,72 @@ impl QuickXmlModelTransformer {
             }
         }
 
-        Ok((item_deltas, did_recenter))
+        (item_deltas, did_recenter)
     }
 
-    fn rewrite_item_element(
-        e: &BytesStart<'_>,
-        oid: &str,
-        delta: (f64, f64),
-    ) -> BytesStart<'static> {
-        let mut elem = BytesStart::new("item");
-        let mut has_transform = false;
-        let (dx, dy) = delta;
+    fn compute_item_deltas(
+        entries: &BTreeMap<String, Vec<u8>>,
+        parsed_info: &Parsed3dModel,
+        source_bed: BedBounds,
+        target_spec: &PrinterProfileSpec,
+        recenter_if_different_bed: bool,
+    ) -> Result<(HashMap<(String, usize), (f64, f64)>, bool), ConverterError> {
+        let model_settings = entries
+            .get("Metadata/model_settings.config")
+            .map(|b| QuickXmlPlateExtractor::parse_model_settings(b))
+            .transpose()?;
+        let object_cache = QuickXmlPlateExtractor::load_object_files_cache(entries)?;
 
-        for attr in e.attributes().flatten() {
-            if attr.key.as_ref() == b"transform" {
-                has_transform = true;
-                let val_str = std::str::from_utf8(attr.value.as_ref()).ok();
-                let mut mat = Matrix3mf::parse(val_str);
-                mat.m[9] += dx;
-                mat.m[10] += dy;
-                let formatted = mat.format();
-                elem.push_attribute(("transform", formatted.as_str()));
-            } else {
-                elem.push_attribute((attr.key.as_ref(), attr.value.as_ref()));
+        let mut instance_bounds = HashMap::new();
+        for item in &parsed_info.build_items {
+            let single = [(item.object_id.clone(), item.instance_index)];
+            if let Some(bounds) = QuickXmlPlateExtractor::compute_plate_world_bounds(
+                parsed_info,
+                model_settings.as_ref(),
+                &object_cache,
+                &single,
+            ) {
+                instance_bounds.insert((item.object_id.clone(), item.instance_index), bounds);
             }
         }
 
-        if !has_transform && (dx.abs() > 1e-6 || dy.abs() > 1e-6) {
-            let mut mat = Matrix3mf::default();
-            mat.m[9] = dx;
-            mat.m[10] = dy;
-            let formatted = mat.format();
-            elem.push_attribute(("transform", formatted.as_str()));
-        }
-
-        let _ = oid;
-        elem.into_owned()
+        Ok(Self::compute_item_deltas_from_bounds(
+            parsed_info,
+            model_settings.as_ref(),
+            &instance_bounds,
+            source_bed,
+            target_spec,
+            recenter_if_different_bed,
+        ))
     }
-}
 
-impl XmlModelTransformer for QuickXmlModelTransformer {
-    fn rewrite_3dmodel_xml(
+    pub(crate) fn rewrite_3dmodel_xml_with_bounds(
         &self,
-        entries: &BTreeMap<String, Vec<u8>>,
+        xml_bytes: &[u8],
+        parsed_info: &Parsed3dModel,
+        model_settings: Option<&ParsedModelSettings>,
+        instance_world_bounds: &HashMap<(String, usize), ([f64; 3], [f64; 3])>,
         source_bed: BedBounds,
         target_spec: &PrinterProfileSpec,
         recenter_if_different_bed: bool,
     ) -> Result<(Vec<u8>, bool), ConverterError> {
-        let xml_bytes = entries
-            .get("3D/3dmodel.model")
-            .ok_or_else(|| ConverterError::InvalidThreeMf("Falta 3D/3dmodel.model".into()))?;
-        let parsed_info = QuickXmlPlateExtractor::parse_3dmodel(xml_bytes)?;
-        let (item_deltas, did_recenter) = Self::compute_item_deltas(
-            entries,
-            &parsed_info,
+        let (item_deltas, did_recenter) = Self::compute_item_deltas_from_bounds(
+            parsed_info,
+            model_settings,
+            instance_world_bounds,
             source_bed,
             target_spec,
             recenter_if_different_bed,
-        )?;
+        );
+        Self::apply_3dmodel_rewrites(xml_bytes, &item_deltas, did_recenter)
+    }
 
-        let mut reader = Reader::from_reader(xml_bytes.as_slice());
+    fn apply_3dmodel_rewrites(
+        xml_bytes: &[u8],
+        item_deltas: &HashMap<(String, usize), (f64, f64)>,
+        did_recenter: bool,
+    ) -> Result<(Vec<u8>, bool), ConverterError> {
+        let mut reader = Reader::from_reader(xml_bytes);
         let mut writer = Writer::new(Cursor::new(Vec::with_capacity(xml_bytes.len() + 256)));
 
         let mut in_application_meta = false;
@@ -333,6 +332,64 @@ impl XmlModelTransformer for QuickXmlModelTransformer {
         }
 
         Ok((writer.into_inner().into_inner(), did_recenter))
+    }
+
+    fn rewrite_item_element(
+        e: &BytesStart<'_>,
+        oid: &str,
+        delta: (f64, f64),
+    ) -> BytesStart<'static> {
+        let mut elem = BytesStart::new("item");
+        let mut has_transform = false;
+        let (dx, dy) = delta;
+
+        for attr in e.attributes().flatten() {
+            if attr.key.as_ref() == b"transform" {
+                has_transform = true;
+                let val_str = std::str::from_utf8(attr.value.as_ref()).ok();
+                let mut mat = Matrix3mf::parse(val_str);
+                mat.m[9] += dx;
+                mat.m[10] += dy;
+                let formatted = mat.format();
+                elem.push_attribute(("transform", formatted.as_str()));
+            } else {
+                elem.push_attribute((attr.key.as_ref(), attr.value.as_ref()));
+            }
+        }
+
+        if !has_transform && (dx.abs() > 1e-6 || dy.abs() > 1e-6) {
+            let mut mat = Matrix3mf::default();
+            mat.m[9] = dx;
+            mat.m[10] = dy;
+            let formatted = mat.format();
+            elem.push_attribute(("transform", formatted.as_str()));
+        }
+
+        let _ = oid;
+        elem.into_owned()
+    }
+}
+
+impl XmlModelTransformer for QuickXmlModelTransformer {
+    fn rewrite_3dmodel_xml(
+        &self,
+        entries: &BTreeMap<String, Vec<u8>>,
+        source_bed: BedBounds,
+        target_spec: &PrinterProfileSpec,
+        recenter_if_different_bed: bool,
+    ) -> Result<(Vec<u8>, bool), ConverterError> {
+        let xml_bytes = entries
+            .get("3D/3dmodel.model")
+            .ok_or_else(|| ConverterError::InvalidThreeMf("Falta 3D/3dmodel.model".into()))?;
+        let parsed_info = QuickXmlPlateExtractor::parse_3dmodel_metadata_only(xml_bytes)?;
+        let (item_deltas, did_recenter) = Self::compute_item_deltas(
+            entries,
+            &parsed_info,
+            source_bed,
+            target_spec,
+            recenter_if_different_bed,
+        )?;
+        Self::apply_3dmodel_rewrites(xml_bytes, &item_deltas, did_recenter)
     }
 
     fn rewrite_model_settings_xml(

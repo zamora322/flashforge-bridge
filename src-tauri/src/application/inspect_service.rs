@@ -2,40 +2,57 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use serde_json::{Map, Value};
-
 use crate::application::settings_converter::Creator5SettingsTransformer;
 use crate::domain::errors::ConverterError;
 use crate::domain::models::{
     ConversionOptions, ConversionWarning, DesignerSettingsSummary, FilamentInfo, InspectResult,
     PlateMeshPayload, WarningLevel,
 };
-use crate::domain::ports::{PlateMeshExtractor, ProfileRepository, ThreeMfArchiveStore};
+use crate::domain::ports::{ProfileRepository, ThreeMfArchiveStore};
+use crate::infrastructure::metadata_cache::{CachedThreeMfMetadata, ThreeMfMetadataCache};
+use crate::infrastructure::xml_parser::QuickXmlPlateExtractor;
 
 /// Caso de uso de inspeccion de archivos .3mf antes de la conversion.
-pub struct InspectService<R, A, E>
+pub struct InspectService<R, A>
 where
     R: ProfileRepository,
     A: ThreeMfArchiveStore,
-    E: PlateMeshExtractor,
 {
     repo: Arc<R>,
     archive_store: Arc<A>,
-    mesh_extractor: Arc<E>,
+    metadata_cache: Arc<ThreeMfMetadataCache>,
 }
 
-impl<R, A, E> InspectService<R, A, E>
+impl<R, A> InspectService<R, A>
 where
     R: ProfileRepository,
     A: ThreeMfArchiveStore,
-    E: PlateMeshExtractor,
 {
-    pub fn new(repo: Arc<R>, archive_store: Arc<A>, mesh_extractor: Arc<E>) -> Self {
+    pub fn new(
+        repo: Arc<R>,
+        archive_store: Arc<A>,
+        metadata_cache: Arc<ThreeMfMetadataCache>,
+    ) -> Self {
         Self {
             repo,
             archive_store,
-            mesh_extractor,
+            metadata_cache,
         }
+    }
+
+    pub fn get_or_load_cached(
+        &self,
+        file_path: &Path,
+    ) -> Result<Arc<CachedThreeMfMetadata>, ConverterError> {
+        if let Some(cached) = self.metadata_cache.get(file_path) {
+            return Ok(cached);
+        }
+        let built = Arc::new(QuickXmlPlateExtractor::build_cached_metadata(
+            self.archive_store.as_ref(),
+            file_path,
+        )?);
+        self.metadata_cache.insert(file_path, Arc::clone(&built));
+        Ok(built)
     }
 
     pub fn inspect_file(
@@ -43,38 +60,32 @@ where
         file_path: &Path,
         options: &ConversionOptions,
     ) -> Result<InspectResult, ConverterError> {
-        let metadata = std::fs::metadata(file_path)?;
-        let entries = self.archive_store.read_archive(file_path)?;
+        let cached = self.get_or_load_cached(file_path)?;
         let target_spec = self.repo.get_printer_spec(&options.target_printer_id)?;
+        let source_config = &cached.source_config;
 
-        let source_config: Map<String, Value> = entries
-            .get("Metadata/project_settings.config")
-            .map(|b| serde_json::from_slice(b))
-            .transpose()?
-            .unwrap_or_default();
-
-        let source_bed = Creator5SettingsTransformer::<R>::parse_bed_bounds(&source_config);
-        let parsed_meta = self.mesh_extractor.extract_plates_and_metadata(
-            &entries,
+        let source_bed = Creator5SettingsTransformer::<R>::parse_bed_bounds(source_config);
+        let parsed_meta = QuickXmlPlateExtractor::inspect_from_cached(
+            &cached,
             source_bed,
             &target_spec,
             options.recenter_if_different_bed,
-        )?;
+        );
 
         let src_colors =
-            Creator5SettingsTransformer::<R>::extract_string_list(&source_config, "filament_colour");
+            Creator5SettingsTransformer::<R>::extract_string_list(source_config, "filament_colour");
         let src_types =
-            Creator5SettingsTransformer::<R>::extract_string_list(&source_config, "filament_type");
+            Creator5SettingsTransformer::<R>::extract_string_list(source_config, "filament_type");
         let src_profiles = Creator5SettingsTransformer::<R>::extract_string_list(
-            &source_config,
+            source_config,
             "filament_settings_id",
         );
         let src_nozzle_temps = Creator5SettingsTransformer::<R>::extract_string_list(
-            &source_config,
+            source_config,
             "nozzle_temperature",
         );
         let src_bed_temps = Creator5SettingsTransformer::<R>::extract_string_list(
-            &source_config,
+            source_config,
             "textured_plate_temp",
         );
 
@@ -242,7 +253,7 @@ where
         Ok(InspectResult {
             file_path: file_path.to_string_lossy().to_string(),
             file_name,
-            file_size_bytes: metadata.len(),
+            file_size_bytes: cached.file_size_bytes,
             model_title,
             designer: if parsed_meta.designer.trim().is_empty() {
                 "Unknown".to_string()
@@ -251,7 +262,7 @@ where
             },
             source_printer: str_opt("printer_model", "Bambu Lab / MakerWorld"),
             source_nozzle: Creator5SettingsTransformer::<R>::extract_string_list(
-                &source_config,
+                source_config,
                 "nozzle_diameter",
             )
             .into_iter()
@@ -272,20 +283,17 @@ where
         plate_id: usize,
         options: &ConversionOptions,
     ) -> Result<PlateMeshPayload, ConverterError> {
-        let entries = self.archive_store.read_archive(file_path)?;
+        let cached = self.get_or_load_cached(file_path)?;
         let target_spec = self.repo.get_printer_spec(&options.target_printer_id)?;
-        let source_config: Map<String, Value> = entries
-            .get("Metadata/project_settings.config")
-            .map(|b| serde_json::from_slice(b))
-            .transpose()?
-            .unwrap_or_default();
+        let source_config = &cached.source_config;
 
-        let source_bed = Creator5SettingsTransformer::<R>::parse_bed_bounds(&source_config);
+        let source_bed = Creator5SettingsTransformer::<R>::parse_bed_bounds(source_config);
         let filament_colors =
-            Creator5SettingsTransformer::<R>::extract_string_list(&source_config, "filament_colour");
+            Creator5SettingsTransformer::<R>::extract_string_list(source_config, "filament_colour");
 
-        self.mesh_extractor.extract_plate_mesh(
-            &entries,
+        QuickXmlPlateExtractor::extract_plate_mesh_from_cache(
+            file_path,
+            &cached,
             plate_id,
             source_bed,
             &target_spec,

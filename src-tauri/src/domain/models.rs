@@ -177,7 +177,85 @@ pub struct PlateMeshPayload {
     pub plate_id: usize,
     pub dimensions: PlateDimensions,
     pub bed_size: [f64; 3],
+    pub is_simplified: bool,
+    pub original_triangle_count: usize,
+    pub rendered_triangle_count: usize,
     pub parts: Vec<MeshPartData>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PlateMeshBinaryPartMeta<'a> {
+    part_name: &'a str,
+    color_hex: &'a str,
+    extruder_index: usize,
+    position_float_count: usize,
+    index_count: usize,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PlateMeshBinaryHeader<'a> {
+    plate_id: usize,
+    dimensions: &'a PlateDimensions,
+    bed_size: [f64; 3],
+    is_simplified: bool,
+    original_triangle_count: usize,
+    rendered_triangle_count: usize,
+    parts: Vec<PlateMeshBinaryPartMeta<'a>>,
+}
+
+impl PlateMeshPayload {
+    /// Serializa la malla en formato binario compacto `FFM1` (header JSON + buffers Float32/Uint32 alineados a 4 bytes).
+    pub fn encode_binary_ipc(&self) -> Result<Vec<u8>, crate::domain::errors::ConverterError> {
+        let parts_meta: Vec<PlateMeshBinaryPartMeta<'_>> = self
+            .parts
+            .iter()
+            .map(|p| PlateMeshBinaryPartMeta {
+                part_name: &p.part_name,
+                color_hex: &p.color_hex,
+                extruder_index: p.extruder_index,
+                position_float_count: p.positions.len(),
+                index_count: p.indices.len(),
+            })
+            .collect();
+
+        let header = PlateMeshBinaryHeader {
+            plate_id: self.plate_id,
+            dimensions: &self.dimensions,
+            bed_size: self.bed_size,
+            is_simplified: self.is_simplified,
+            original_triangle_count: self.original_triangle_count,
+            rendered_triangle_count: self.rendered_triangle_count,
+            parts: parts_meta,
+        };
+
+        let header_bytes = serde_json::to_vec(&header)?;
+        let header_len = header_bytes.len();
+        let pad_len = (4 - ((8 + header_len) % 4)) % 4;
+        let payload_bytes: usize = self
+            .parts
+            .iter()
+            .map(|p| p.positions.len() * 4 + p.indices.len() * 4)
+            .sum();
+
+        let mut out = Vec::with_capacity(8 + header_len + pad_len + payload_bytes);
+        out.extend_from_slice(b"FFM1");
+        out.extend_from_slice(&(header_len as u32).to_le_bytes());
+        out.extend_from_slice(&header_bytes);
+        out.resize(out.len() + pad_len, 0);
+
+        for p in &self.parts {
+            for &f in &p.positions {
+                out.extend_from_slice(&f.to_le_bytes());
+            }
+            for &idx in &p.indices {
+                out.extend_from_slice(&idx.to_le_bytes());
+            }
+        }
+
+        Ok(out)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

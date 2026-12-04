@@ -4,9 +4,82 @@ import type {
   ConversionOptions,
   ConversionResult,
   InspectResult,
+  MeshPartData,
+  PlateDimensions,
   PlateMeshPayload,
   PrinterProfileInfo,
 } from "../types/converter";
+
+interface BinaryMeshHeaderPart {
+  partName: string;
+  colorHex: string;
+  extruderIndex: number;
+  positionFloatCount: number;
+  indexCount: number;
+}
+
+interface BinaryMeshHeader {
+  plateId: number;
+  dimensions: PlateDimensions;
+  bedSize: [number, number, number];
+  isSimplified: boolean;
+  originalTriangleCount: number;
+  renderedTriangleCount: number;
+  parts: BinaryMeshHeaderPart[];
+}
+
+function decodeBinaryPlateMesh(raw: unknown): PlateMeshPayload {
+  const buffer =
+    raw instanceof ArrayBuffer
+      ? raw
+      : ArrayBuffer.isView(raw)
+        ? (raw.byteOffset === 0 && raw.byteLength === raw.buffer.byteLength
+            ? (raw.buffer as ArrayBuffer)
+            : (raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer))
+        : new Uint8Array(raw as ArrayLike<number>).buffer;
+
+  const view = new DataView(buffer);
+  const magic = String.fromCharCode(
+    view.getUint8(0),
+    view.getUint8(1),
+    view.getUint8(2),
+    view.getUint8(3)
+  );
+  if (magic !== "FFM1") {
+    throw new Error(`Invalid binary mesh magic: ${magic}`);
+  }
+
+  const headerLen = view.getUint32(4, true);
+  const headerBytes = new Uint8Array(buffer, 8, headerLen);
+  const header = JSON.parse(new TextDecoder().decode(headerBytes)) as BinaryMeshHeader;
+
+  const padLen = (4 - ((8 + headerLen) % 4)) % 4;
+  let offset = 8 + headerLen + padLen;
+
+  const parts: MeshPartData[] = header.parts.map((meta) => {
+    const positions = new Float32Array(buffer, offset, meta.positionFloatCount);
+    offset += meta.positionFloatCount * 4;
+    const indices = new Uint32Array(buffer, offset, meta.indexCount);
+    offset += meta.indexCount * 4;
+    return {
+      partName: meta.partName,
+      colorHex: meta.colorHex,
+      extruderIndex: meta.extruderIndex,
+      positions,
+      indices,
+    };
+  });
+
+  return {
+    plateId: header.plateId,
+    dimensions: header.dimensions,
+    bedSize: header.bedSize,
+    isSimplified: header.isSimplified,
+    originalTriangleCount: header.originalTriangleCount,
+    renderedTriangleCount: header.renderedTriangleCount,
+    parts,
+  };
+}
 
 export const tauriClient = {
   async getProfileCatalog(): Promise<PrinterProfileInfo> {
@@ -25,11 +98,12 @@ export const tauriClient = {
     plateId: number,
     options: ConversionOptions
   ): Promise<PlateMeshPayload> {
-    return invoke<PlateMeshPayload>("get_plate_mesh", {
+    const raw = await invoke<ArrayBuffer>("get_plate_mesh", {
       filePath,
       plateId,
       options,
     });
+    return decodeBinaryPlateMesh(raw);
   },
 
   async convertFile(

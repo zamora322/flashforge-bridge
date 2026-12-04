@@ -261,6 +261,15 @@ export const ConverterWorkspaceTemplate: React.FC<
                   loadingLabel={t("viewport.loadingMesh")}
                   cameraPreset={cameraPreset}
                   autoRotate={autoRotate}
+                  simplifiedBadgeLabel={t("viewport.optimizedPreview")}
+                  simplifiedBadgeTooltip={
+                    meshPayload
+                      ? t("viewport.optimizedPreviewTooltip", {
+                          original:
+                            meshPayload.originalTriangleCount.toLocaleString(),
+                        })
+                      : undefined
+                  }
                 />
               </Suspense>
 

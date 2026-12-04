@@ -42,6 +42,18 @@ pub trait ThreeMfArchiveStore: Send + Sync {
         path: &Path,
         entries: &BTreeMap<String, Vec<u8>>,
     ) -> Result<(), ConverterError>;
+    fn read_selected_entries(
+        &self,
+        path: &Path,
+        predicate: &(dyn Fn(&str) -> bool + Sync),
+    ) -> Result<BTreeMap<String, Vec<u8>>, ConverterError>;
+    fn copy_and_patch_archive(
+        &self,
+        source_path: &Path,
+        output_path: &Path,
+        replacements: &BTreeMap<String, Vec<u8>>,
+        remove_predicate: &(dyn Fn(&str) -> bool + Sync),
+    ) -> Result<(), ConverterError>;
 }
 
 /// Resultado de transformar `Metadata/project_settings.config`.

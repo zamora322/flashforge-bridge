@@ -95,7 +95,9 @@
     "top": "上面",
     "front": "正面",
     "autoRotate": "自動回転",
-    "loadingAria": "読み込み中"
+    "loadingAria": "読み込み中",
+    "optimizedPreview": "最適化プレビュー",
+    "optimizedPreviewTooltip": "高密度モデル（{{original}}三角形）：滑らかな表示のためプレビューを簡略化しています。書き出される.3mfは元のジオメトリを100%保持します。"
   },
   "warnings": {
     "MULTI_COLOR_FILAMENT_CHANGE": "{{count}} 色／フィラメントを検出しました。{{printer}} でフィラメント交換が行えるよう、すべて省略せずに保持しました。",
