@@ -1,0 +1,118 @@
+{
+  "_meta": {
+    "code": "es",
+    "name": "Spanish",
+    "nativeName": "Español"
+  },
+  "app": {
+    "name": "Flashforge Bridge",
+    "windowTitle": "Flashforge Bridge — Conversor 3MF",
+    "loadingProfiles": "Cargando perfiles de Flashforge...",
+    "localBadge": "100% local · Flashforge",
+    "heroTitlePrefix": "Convierte archivos 3MF de MakerWorld para tu",
+    "heroTitleHighlight": "{{printer}}",
+    "heroSubtitle": "Sustituye el perfil de Bambu Lab por el perfil oficial de {{printer}} conservando altura de capa, paredes, relleno, soportes y los colores del proyecto.",
+    "selectPrinterPrompt": "¿Qué impresora Flashforge tienes?",
+    "analyzingFile": "Analizando estructura del archivo .3mf...",
+    "dropOverlayTitle": "Suelta aquí tus archivos .3mf",
+    "dropOverlaySubtitle": "Se agregarán a la cola de conversión para Flashforge"
+  },
+  "header": {
+    "outputLabel": "Salida:",
+    "sameFolder": "Misma carpeta del original",
+    "changeOutput": "Cambiar",
+    "resetOutputTooltip": "Usar misma carpeta del original",
+    "addFiles": "Agregar .3mf",
+    "clearQueueTooltip": "Limpiar lista"
+  },
+  "dropzone": {
+    "title": "Arrastra tus archivos .3mf aquí",
+    "subtitle": "Compatible con proyectos de MakerWorld, Bambu Studio, Printables y OrcaSlicer. Puedes cargar uno o varios archivos a la vez.",
+    "selectButton": "Seleccionar archivos .3mf",
+    "featureLocal": "100% local en tu equipo",
+    "featurePreserved": "Conserva ajustes y soportes del autor",
+    "featureMulticolor": "Mantiene todos los colores (incluso 5+)"
+  },
+  "queue": {
+    "platesCount": "{{count}} placas",
+    "colorsCount": "{{count}} col.",
+    "converting": "Convirtiendo...",
+    "convertAll": "Convertir todos ({{count}})",
+    "reconvertAll": "Reconvertir todos ({{count}})",
+    "removeTooltip": "Quitar de la cola"
+  },
+  "plates": {
+    "indicator": "Placa {{current}} de {{total}}",
+    "plateNumber": "Placa {{number}}",
+    "pieceSingular": "1 pieza",
+    "piecePlural": "{{count}} piezas"
+  },
+  "inspector": {
+    "previewBadge": "Vista previa",
+    "sourceLabel": "Origen: {{printer}} ({{nozzle}} mm)",
+    "designerLabel": "Diseñador: {{designer}} · {{fileName}}",
+    "fitsBed": "{{plateName}} entra en la cama de {{printer}}, con {{margin}} mm libres por lado.",
+    "exceedsBed": "{{plateName}} excede el área de impresión de {{printer}} ({{width}} × {{depth}} × {{height}} mm).",
+    "convertButton": "Convertir para {{printer}}",
+    "convertingButton": "Convirtiendo para {{printer}}...",
+    "conversionDoneTitle": "Conversión lista: {{fileName}}",
+    "conversionDoneSummary": "Perfil: {{profile}} · {{filaments}} filamentos · {{settings}} ajustes conservados",
+    "recenteredTag": " · Re-centrado en cama",
+    "showInFolder": "Mostrar en carpeta",
+    "openInSlicer": "Abrir en slicer",
+    "printerLabel": "Impresora",
+    "nozzleLabel": "Boquilla",
+    "bedSurfaceLabel": "Superficie de cama",
+    "filamentProfileLabel": "Perfil filamento",
+    "filamentBrandGeneric": "Generic (Flashforge)",
+    "filamentBrandFlashforge": "Flashforge Oficial",
+    "recenterLabel": "Re-centrar cama",
+    "recenterHint": "Si proviene de A1 mini u otro tamaño",
+    "colorsHeading": "Colores y filamentos ({{count}})",
+    "filamentChangeBadge": "Cambio de filamento activo",
+    "singleExtruderBadge": "1 extrusor",
+    "swapSlotTag": "Cambio",
+    "designerSettingsHeading": "Ajustes del diseñador conservados",
+    "pickAnotherFile": "Elegir otro archivo .3mf"
+  },
+  "designerSummary": {
+    "layerHeight": "Altura de capa",
+    "walls": "Paredes",
+    "wallsValue": "{{count}} perímetros",
+    "infill": "Relleno",
+    "supports": "Soportes",
+    "supportsDisabled": "Desactivados"
+  },
+  "bedTypes": {
+    "textured_pei": "PEI Texturizada",
+    "smooth_pei": "PEI Lisa / Alta Temp.",
+    "cool_plate": "Placa Fría"
+  },
+  "viewport": {
+    "loadingMesh": "Cargando geometría 3D de la placa...",
+    "initializing": "Inicializando visor 3D...",
+    "perspective": "En perspectiva",
+    "top": "Desde arriba",
+    "front": "De frente",
+    "autoRotate": "Girar sola",
+    "loadingAria": "Cargando"
+  },
+  "warnings": {
+    "MULTI_COLOR_FILAMENT_CHANGE": "Se detectaron {{count}} colores/filamentos. Todos se conservaron intactos para que {{printer}} gestione el cambio de filamento.",
+    "SINGLE_EXTRUDER_MULTICOLOR": "Se detectaron {{count}} colores, pero {{printer}} tiene un solo extrusor. Se conservaron los colores para cambio manual o reasignación en el slicer.",
+    "DIFFERENT_SOURCE_BED": "Cama origen de {{srcW}}×{{srcD}} mm detectada; se ajustará a la cama de {{dstW}}×{{dstD}} mm.",
+    "PLATE_EXCEEDS_BED": "{{plateName}} excede los límites de {{printer}} ({{width}} × {{depth}} × {{height}} mm)."
+  },
+  "errors": {
+    "onlyThreeMf": "Solo se admiten archivos con extensión .3mf.",
+    "inspectFailed": "No se pudo inspeccionar el archivo: {{error}}",
+    "meshFailed": "Error al cargar malla 3D: {{error}}"
+  },
+  "language": {
+    "selectorLabel": "Idioma",
+    "addLanguageOption": "+ Agregar idioma (.json)...",
+    "removeCustomTooltip": "Quitar idioma importado",
+    "importSuccess": "Idioma \"{{name}}\" cargado correctamente.",
+    "importErrorInvalid": "Archivo de idioma inválido. Debe ser un JSON con _meta.code, _meta.nativeName y claves de traducción."
+  }
+}

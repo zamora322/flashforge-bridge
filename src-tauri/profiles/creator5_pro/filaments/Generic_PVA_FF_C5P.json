@@ -1,0 +1,184 @@
+{
+  "cool_plate_temp": [
+    "45"
+  ],
+  "eng_plate_temp": [
+    "55"
+  ],
+  "hot_plate_temp": [
+    "55"
+  ],
+  "textured_plate_temp": [
+    "55"
+  ],
+  "cool_plate_temp_initial_layer": [
+    "45"
+  ],
+  "eng_plate_temp_initial_layer": [
+    "55"
+  ],
+  "hot_plate_temp_initial_layer": [
+    "55"
+  ],
+  "textured_plate_temp_initial_layer": [
+    "55"
+  ],
+  "overhang_fan_threshold": [
+    "50%"
+  ],
+  "overhang_fan_speed": [
+    "100"
+  ],
+  "slow_down_for_layer_cooling": [
+    "1"
+  ],
+  "close_fan_the_first_x_layers": [
+    "1"
+  ],
+  "filament_end_gcode": [
+    "; filament end gcode \n"
+  ],
+  "filament_flow_ratio": [
+    "1"
+  ],
+  "reduce_fan_stop_start_freq": [
+    "1"
+  ],
+  "fan_cooling_layer_time": [
+    "100"
+  ],
+  "filament_cost": [
+    "20"
+  ],
+  "filament_density": [
+    "1.24"
+  ],
+  "filament_deretraction_speed": [
+    "nil"
+  ],
+  "filament_diameter": [
+    "2.85"
+  ],
+  "filament_max_volumetric_speed": [
+    "3.2"
+  ],
+  "filament_minimal_purge_on_wipe_tower": [
+    "15"
+  ],
+  "filament_retraction_minimum_travel": [
+    "nil"
+  ],
+  "filament_retract_before_wipe": [
+    "nil"
+  ],
+  "filament_retract_when_changing_layer": [
+    "nil"
+  ],
+  "filament_retraction_length": [
+    "nil"
+  ],
+  "filament_z_hop": [
+    "nil"
+  ],
+  "filament_z_hop_types": [
+    "nil"
+  ],
+  "filament_retract_restart_extra": [
+    "nil"
+  ],
+  "filament_retraction_speed": [
+    "nil"
+  ],
+  "filament_settings_id": [
+    "Generic PVA @FF C5P"
+  ],
+  "filament_soluble": [
+    "1"
+  ],
+  "filament_type": [
+    "PVA"
+  ],
+  "filament_vendor": [
+    "Generic"
+  ],
+  "filament_wipe": [
+    "nil"
+  ],
+  "filament_wipe_distance": [
+    "nil"
+  ],
+  "bed_type": [
+    "Cool Plate"
+  ],
+  "nozzle_temperature_initial_layer": [
+    "240"
+  ],
+  "full_fan_speed_layer": [
+    "0"
+  ],
+  "fan_max_speed": [
+    "70"
+  ],
+  "fan_min_speed": [
+    "70"
+  ],
+  "slow_down_min_speed": [
+    "20"
+  ],
+  "slow_down_layer_time": [
+    "8"
+  ],
+  "filament_start_gcode": [
+    "; Filament gcode\n"
+  ],
+  "nozzle_temperature": [
+    "240"
+  ],
+  "temperature_vitrification": [
+    "45"
+  ],
+  "additional_cooling_fan_speed": [
+    "40"
+  ],
+  "filament_is_support": [
+    "1"
+  ],
+  "nozzle_temperature_range_high": [
+    "240"
+  ],
+  "nozzle_temperature_range_low": [
+    "190"
+  ],
+  "supertack_plate_temp": [
+    "40"
+  ],
+  "supertack_plate_temp_initial_layer": [
+    "40"
+  ],
+  "filament_id": "GFS99",
+  "activate_air_filtration": [
+    "1"
+  ],
+  "complete_print_exhaust_fan_speed": [
+    "40"
+  ],
+  "during_print_exhaust_fan_speed": [
+    "40"
+  ],
+  "enable_pressure_advance": [
+    "1"
+  ],
+  "filament_adhesiveness_category": [
+    "704"
+  ],
+  "filament_extruder_variant": [
+    "Direct Drive Standard"
+  ],
+  "pressure_advance": [
+    "0.035"
+  ],
+  "version": "2.3.0.3",
+  "filament_ids": [
+    "fmS3hVpvnwvlWeMJ"
+  ]
+}

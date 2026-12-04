@@ -1,0 +1,512 @@
+use std::collections::{BTreeSet, HashMap, HashSet};
+
+use serde_json::{Map, Value};
+
+use crate::domain::errors::ConverterError;
+use crate::domain::models::{
+    BedBounds, ConversionOptions, ConversionWarning, ResolvedFilamentProfile, WarningLevel,
+};
+use crate::domain::ports::{ProfileRepository, SettingsTransformer, TransformedSettings};
+
+const DESIGNER_PROCESS_KEYS: &[&str] = &[
+    "layer_height",
+    "initial_layer_print_height",
+    "wall_loops",
+    "top_shell_layers",
+    "bottom_shell_layers",
+    "top_shell_thickness",
+    "bottom_shell_thickness",
+    "sparse_infill_density",
+    "sparse_infill_pattern",
+    "internal_solid_infill_pattern",
+    "top_surface_pattern",
+    "bottom_surface_pattern",
+    "infill_direction",
+    "infill_wall_overlap",
+    "enable_support",
+    "support_type",
+    "support_style",
+    "support_threshold_angle",
+    "support_on_build_plate_only",
+    "support_remove_small_overhang",
+    "support_top_z_distance",
+    "support_bottom_z_distance",
+    "support_base_pattern",
+    "support_base_pattern_spacing",
+    "support_interface_top_layers",
+    "support_interface_bottom_layers",
+    "support_interface_spacing",
+    "support_interface_pattern",
+    "support_object_xy_distance",
+    "support_critical_regions_only",
+    "tree_support_branch_diameter",
+    "tree_support_branch_angle",
+    "tree_support_branch_distance",
+    "tree_support_wall_count",
+    "tree_support_adaptive_layer_height",
+    "brim_type",
+    "brim_width",
+    "brim_object_gap",
+    "skirt_loops",
+    "skirt_distance",
+    "skirt_height",
+    "seam_position",
+    "staggered_inner_seams",
+    "scarf_angle_threshold",
+    "seam_slope_type",
+    "seam_slope_start_height",
+    "seam_slope_min_length",
+    "ironing_type",
+    "ironing_pattern",
+    "ironing_flow",
+    "ironing_spacing",
+    "ironing_angle",
+    "ironing_inset",
+    "fuzzy_skin",
+    "fuzzy_skin_point_distance",
+    "fuzzy_skin_thickness",
+    "elefant_foot_compensation",
+    "xy_hole_compensation",
+    "xy_contour_compensation",
+    "precise_outer_wall",
+    "detect_thin_wall",
+    "detect_overhang_wall",
+    "detect_floating_vertical_shell",
+    "wall_generator",
+    "wall_sequence",
+    "spiral_mode",
+    "print_sequence",
+    "enable_prime_tower",
+    "prime_tower_width",
+    "prime_tower_brim_width",
+    "wipe_tower_no_sparse_layers",
+    "line_width",
+    "outer_wall_line_width",
+    "inner_wall_line_width",
+    "initial_layer_line_width",
+    "sparse_infill_line_width",
+    "internal_solid_infill_line_width",
+    "top_surface_line_width",
+    "support_line_width",
+    "wall_filament",
+    "sparse_infill_filament",
+    "solid_infill_filament",
+    "support_filament",
+    "support_interface_filament",
+    "only_one_wall_top",
+    "only_one_wall_first_layer",
+    "ensure_vertical_shell_thickness",
+    "exclude_object",
+    "enable_arc_fitting",
+    "bridge_flow",
+    "thick_bridges",
+    "raft_layers",
+    "raft_contact_distance",
+    "raft_first_layer_expansion",
+    "flush_into_infill",
+    "flush_into_objects",
+    "flush_into_support",
+];
+
+const DESIGNER_FILAMENT_TEMP_KEYS: &[&str] = &[
+    "nozzle_temperature",
+    "nozzle_temperature_initial_layer",
+    "textured_plate_temp",
+    "textured_plate_temp_initial_layer",
+    "hot_plate_temp",
+    "hot_plate_temp_initial_layer",
+    "cool_plate_temp",
+    "cool_plate_temp_initial_layer",
+    "eng_plate_temp",
+    "eng_plate_temp_initial_layer",
+];
+
+/// Transformador de `Metadata/project_settings.config` aplicando perfiles de Flashforge Creator 5.
+pub struct Creator5SettingsTransformer<R: ProfileRepository> {
+    repo: std::sync::Arc<R>,
+}
+
+impl<R: ProfileRepository> Creator5SettingsTransformer<R> {
+    pub fn new(repo: std::sync::Arc<R>) -> Self {
+        Self { repo }
+    }
+
+    pub fn value_as_string(v: &Value) -> Option<String> {
+        match v {
+            Value::String(s) => Some(s.clone()),
+            Value::Number(n) => Some(n.to_string()),
+            Value::Bool(b) => Some(if *b { "1" } else { "0" }.to_string()),
+            Value::Array(arr) => arr.first().and_then(Self::value_as_string),
+            _ => None,
+        }
+    }
+
+    pub fn extract_string_list(config: &Map<String, Value>, key: &str) -> Vec<String> {
+        match config.get(key) {
+            Some(Value::Array(arr)) => arr
+                .iter()
+                .filter_map(Self::value_as_string)
+                .collect(),
+            Some(v) => Self::value_as_string(v).into_iter().collect(),
+            None => Vec::new(),
+        }
+    }
+
+    pub fn parse_bed_bounds(config: &Map<String, Value>) -> BedBounds {
+        let points = Self::extract_string_list(config, "printable_area");
+        let mut min_x = f64::INFINITY;
+        let mut max_x = f64::NEG_INFINITY;
+        let mut min_y = f64::INFINITY;
+        let mut max_y = f64::NEG_INFINITY;
+        for pt in points {
+            if let Some((x_str, y_str)) = pt.split_once('x') {
+                if let (Ok(x), Ok(y)) = (x_str.parse::<f64>(), y_str.parse::<f64>()) {
+                    min_x = min_x.min(x);
+                    max_x = max_x.max(x);
+                    min_y = min_y.min(y);
+                    max_y = max_y.max(y);
+                }
+            }
+        }
+        if min_x.is_finite() && max_x.is_finite() && (max_x - min_x) > 10.0 && (max_y - min_y) > 10.0 {
+            BedBounds {
+                min_x,
+                max_x,
+                min_y,
+                max_y,
+            }
+        } else {
+            BedBounds {
+                min_x: 0.0,
+                max_x: 256.0,
+                min_y: 0.0,
+                max_y: 256.0,
+            }
+        }
+    }
+
+    fn coerce_scalar_for_target(src_val: &Value, target_sample: Option<&Value>) -> Option<Value> {
+        match target_sample {
+            Some(Value::Array(_)) => match src_val {
+                Value::Array(_) => Some(src_val.clone()),
+                _ => Self::value_as_string(src_val).map(|s| Value::Array(vec![Value::String(s)])),
+            },
+            _ => match src_val {
+                Value::Array(arr) => arr.first().and_then(Self::value_as_string).map(Value::String),
+                _ => Self::value_as_string(src_val).map(Value::String),
+            },
+        }
+    }
+}
+
+impl<R: ProfileRepository> SettingsTransformer for Creator5SettingsTransformer<R> {
+    fn transform_project_settings(
+        &self,
+        source_config: &Map<String, Value>,
+        options: &ConversionOptions,
+    ) -> Result<TransformedSettings, ConverterError> {
+        let mut warnings = Vec::new();
+        let printer_spec = self.repo.get_printer_spec(&options.target_printer_id)?;
+        let machine = self
+            .repo
+            .get_machine_profile(&options.target_printer_id, &options.nozzle_diameter)?;
+
+        let layer_height = source_config
+            .get("layer_height")
+            .and_then(Self::value_as_string)
+            .and_then(|s| s.parse::<f64>().ok())
+            .unwrap_or(0.2);
+
+        let process = self.repo.find_closest_process_profile(
+            &options.target_printer_id,
+            &options.nozzle_diameter,
+            layer_height,
+        )?;
+
+        let src_colors = Self::extract_string_list(source_config, "filament_colour");
+        let src_types = Self::extract_string_list(source_config, "filament_type");
+        let src_profiles = Self::extract_string_list(source_config, "filament_settings_id");
+
+        let original_count = src_colors
+            .len()
+            .max(src_types.len())
+            .max(src_profiles.len())
+            .max(1);
+
+        // Regla de slots por impresora:
+        // - Maquinas multicolor (Creator 5/Pro, AD5X): minimo 4 slots; si hay 5+ colores los conserva todos.
+        // - Maquinas de 1 extrusor (AD5M/Pro): conserva exactamente los colores originales del proyecto.
+        let slot_count = original_count.max(printer_spec.min_filament_slots);
+
+        if printer_spec.supports_multi_color_hardware && original_count > 4 {
+            let mut params = HashMap::new();
+            params.insert("count".to_string(), original_count.to_string());
+            params.insert("printer".to_string(), printer_spec.name.clone());
+            warnings.push(ConversionWarning {
+                level: WarningLevel::Info,
+                code: "MULTI_COLOR_FILAMENT_CHANGE".to_string(),
+                message: format!(
+                    "This model uses {original_count} colors/filaments. All were preserved without truncation for {}.",
+                    printer_spec.name
+                ),
+                params: Some(params),
+            });
+        } else if !printer_spec.supports_multi_color_hardware && original_count > 1 {
+            let mut params = HashMap::new();
+            params.insert("count".to_string(), original_count.to_string());
+            params.insert("printer".to_string(), printer_spec.name.clone());
+            warnings.push(ConversionWarning {
+                level: WarningLevel::Info,
+                code: "SINGLE_EXTRUDER_MULTICOLOR".to_string(),
+                message: format!(
+                    "This model uses {original_count} colors, while {} is a single-extruder printer. Colors were preserved for manual filament swaps or slicer reassignment.",
+                    printer_spec.name
+                ),
+                params: Some(params),
+            });
+        }
+
+        let mut resolved_filaments: Vec<ResolvedFilamentProfile> = Vec::with_capacity(slot_count);
+        let mut final_colors: Vec<String> = Vec::with_capacity(slot_count);
+
+        for idx in 0..slot_count {
+            let color = src_colors
+                .get(idx)
+                .filter(|c| !c.trim().is_empty())
+                .cloned()
+                .unwrap_or_else(|| "#FFFFFF".to_string());
+            let mat = src_types
+                .get(idx)
+                .cloned()
+                .or_else(|| src_types.last().cloned())
+                .unwrap_or_else(|| "PLA".to_string());
+            let src_prof = src_profiles
+                .get(idx)
+                .cloned()
+                .or_else(|| src_profiles.last().cloned())
+                .unwrap_or_default();
+
+            let resolved = self.repo.resolve_filament_profile(
+                &options.target_printer_id,
+                &options.nozzle_diameter,
+                options.filament_brand,
+                &mat,
+                &src_prof,
+            )?;
+
+            final_colors.push(color);
+            resolved_filaments.push(resolved);
+        }
+
+        // Recolectar todas las claves que pertenecen a definiciones de filamento
+        let mut filament_key_set: HashSet<String> = HashSet::new();
+        for rf in &resolved_filaments {
+            for k in rf.settings.keys() {
+                filament_key_set.insert(k.clone());
+            }
+        }
+
+        // 1. Base: maquina + proceso
+        let mut out: Map<String, Value> = Map::new();
+        for (k, v) in &machine {
+            out.insert(k.clone(), v.clone());
+        }
+        for (k, v) in &process.settings {
+            out.insert(k.clone(), v.clone());
+        }
+
+        // 2. Preservar ajustes del diseniador (proceso) y registrar diff respecto al perfil base
+        let mut process_diffs: BTreeSet<String> = BTreeSet::new();
+        let mut preserved_count: usize = 0;
+
+        for &key in DESIGNER_PROCESS_KEYS {
+            let Some(src_val) = source_config.get(key) else {
+                continue;
+            };
+            // Evitar tree_support_wall_count = -1 de Bambu en Creator 5
+            if key == "tree_support_wall_count" {
+                if let Some(s) = Self::value_as_string(src_val) {
+                    if s.trim() == "-1" {
+                        continue;
+                    }
+                }
+            }
+            if let Some(coerced) = Self::coerce_scalar_for_target(src_val, out.get(key)) {
+                let base_val = process.settings.get(key);
+                if base_val != Some(&coerced) {
+                    process_diffs.insert(key.to_string());
+                }
+                out.insert(key.to_string(), coerced);
+                preserved_count += 1;
+            }
+        }
+
+        // 3. Construir claves por-filamento de longitud `slot_count`
+        for key in &filament_key_set {
+            let mut arr: Vec<Value> = Vec::with_capacity(slot_count);
+            for rf in &resolved_filaments {
+                let item = match rf.settings.get(key) {
+                    Some(Value::Array(v)) => v.first().cloned().unwrap_or(Value::String(String::new())),
+                    Some(v) => v.clone(),
+                    None => Value::String(String::new()),
+                };
+                arr.push(item);
+            }
+            out.insert(key.clone(), Value::Array(arr));
+        }
+
+        // Preservar temperaturas personalizadas del diseniador en slots originales (0..original_count)
+        let mut filament_diffs: Vec<BTreeSet<String>> = vec![BTreeSet::new(); slot_count];
+        for &tkey in DESIGNER_FILAMENT_TEMP_KEYS {
+            let src_vals = Self::extract_string_list(source_config, tkey);
+            if src_vals.is_empty() {
+                continue;
+            }
+            if let Some(Value::Array(target_arr)) = out.get_mut(tkey) {
+                for idx in 0..original_count.min(target_arr.len()) {
+                    if let Some(src_temp) = src_vals.get(idx) {
+                        if let Ok(num) = src_temp.trim().parse::<f64>() {
+                            if num >= 0.0 && num <= 350.0 {
+                                let new_val = Value::String(src_temp.clone());
+                                if target_arr[idx] != new_val {
+                                    target_arr[idx] = new_val;
+                                    filament_diffs[idx].insert(tkey.to_string());
+                                    preserved_count += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Claves obligatorias de mapeo multicolor y flush volumes
+        out.insert(
+            "filament_colour".to_string(),
+            Value::Array(final_colors.iter().cloned().map(Value::String).collect()),
+        );
+        out.insert(
+            "filament_multi_colour".to_string(),
+            Value::Array(final_colors.iter().cloned().map(Value::String).collect()),
+        );
+        out.insert(
+            "filament_settings_id".to_string(),
+            Value::Array(
+                resolved_filaments
+                    .iter()
+                    .map(|f| Value::String(f.id.clone()))
+                    .collect(),
+            ),
+        );
+        out.insert(
+            "filament_ids".to_string(),
+            Value::Array(
+                resolved_filaments
+                    .iter()
+                    .map(|f| Value::String(f.setting_id.clone()))
+                    .collect(),
+            ),
+        );
+        out.insert(
+            "filament_map".to_string(),
+            Value::Array(if printer_spec.physical_extruders > 1 {
+                (1..=slot_count)
+                    .map(|i| Value::String(i.to_string()))
+                    .collect()
+            } else {
+                vec![Value::String("1".to_string()); slot_count]
+            }),
+        );
+        out.insert(
+            "filament_self_index".to_string(),
+            Value::Array(
+                (1..=slot_count)
+                    .map(|i| Value::String(i.to_string()))
+                    .collect(),
+            ),
+        );
+        out.insert(
+            "flush_multiplier".to_string(),
+            Value::Array(vec![Value::String("0.3".to_string()); slot_count]),
+        );
+        out.insert(
+            "flush_volumes_vector".to_string(),
+            Value::Array(vec![Value::String("140".to_string()); slot_count * 2]),
+        );
+
+        let orig_matrix = Self::extract_string_list(source_config, "flush_volumes_matrix");
+        let mut new_matrix = Vec::with_capacity(slot_count * slot_count);
+        for r in 0..slot_count {
+            for c in 0..slot_count {
+                let val = if r < original_count
+                    && c < original_count
+                    && orig_matrix.len() >= original_count * original_count
+                {
+                    orig_matrix[r * original_count + c].clone()
+                } else if r == c {
+                    "0".to_string()
+                } else {
+                    "623".to_string()
+                };
+                new_matrix.push(Value::String(val));
+            }
+        }
+        out.insert("flush_volumes_matrix".to_string(), Value::Array(new_matrix));
+
+        // 4. Metadatos finales de proyecto y cama
+        out.insert("from".to_string(), Value::String("project".to_string()));
+        out.insert(
+            "name".to_string(),
+            Value::String("project_settings".to_string()),
+        );
+        out.insert("version".to_string(), Value::String("2.3.2".to_string()));
+        out.insert(
+            "curr_bed_type".to_string(),
+            Value::String(options.bed_type.as_slicer_name().to_string()),
+        );
+        out.insert(
+            "default_filament_profile".to_string(),
+            Value::Array(vec![Value::String(resolved_filaments[0].id.clone())]),
+        );
+        out.insert(
+            "default_print_profile".to_string(),
+            Value::String(process.id.clone()),
+        );
+        out.insert(
+            "print_settings_id".to_string(),
+            Value::String(process.id.clone()),
+        );
+        out.insert(
+            "upward_compatible_machine".to_string(),
+            Value::Array(Vec::new()),
+        );
+
+        let mut diff_entries = Vec::with_capacity(slot_count + 2);
+        diff_entries.push(Value::String(
+            process_diffs.into_iter().collect::<Vec<_>>().join(";"),
+        ));
+        for set in filament_diffs {
+            diff_entries.push(Value::String(set.into_iter().collect::<Vec<_>>().join(";")));
+        }
+        diff_entries.push(Value::String(String::new()));
+        out.insert(
+            "different_settings_to_system".to_string(),
+            Value::Array(diff_entries),
+        );
+
+        let enable_support = out
+            .get("enable_support")
+            .and_then(Self::value_as_string)
+            .map(|s| s == "1" || s.eq_ignore_ascii_case("true"))
+            .unwrap_or(false);
+
+        Ok(TransformedSettings {
+            config: out,
+            applied_process_profile: process.id,
+            filament_count_final: slot_count,
+            preserved_settings_count: preserved_count,
+            enable_support,
+            warnings,
+        })
+    }
+}

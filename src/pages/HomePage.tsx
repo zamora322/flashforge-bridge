@@ -1,0 +1,396 @@
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { useI18n } from "../i18n/I18nContext";
+import { ConverterWorkspaceTemplate } from "../components/templates/ConverterWorkspaceTemplate";
+import { tauriClient } from "../services/tauriClient";
+import type {
+  CameraPreset,
+  ConversionOptions,
+  PlateMeshPayload,
+  PrinterProfileInfo,
+  QueueItem,
+} from "../types/converter";
+
+const STORAGE_PRINTER_KEY = "ffbridge_printer_id";
+
+function getInitialPrinterId(): string {
+  try {
+    return localStorage.getItem(STORAGE_PRINTER_KEY) || "creator5";
+  } catch {
+    return "creator5";
+  }
+}
+
+const DEFAULT_OPTIONS: ConversionOptions = {
+  targetPrinterId: getInitialPrinterId(),
+  nozzleDiameter: "0.4",
+  bedType: "textured_pei",
+  filamentBrand: "generic",
+  recenterIfDifferentBed: true,
+  outputDir: null,
+};
+
+export const HomePage: React.FC = () => {
+  const { t, importLocaleJson } = useI18n();
+  const [catalog, setCatalog] = useState<PrinterProfileInfo | null>(null);
+  const [initializingCatalog, setInitializingCatalog] = useState(true);
+  const [options, setOptions] = useState<ConversionOptions>(DEFAULT_OPTIONS);
+  const [items, setItems] = useState<QueueItem[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [activePlateId, setActivePlateId] = useState<number>(1);
+  const [meshPayload, setMeshPayload] = useState<PlateMeshPayload | null>(null);
+
+  const [loadingFiles, setLoadingFiles] = useState(false);
+  const [loadingMesh, setLoadingMesh] = useState(false);
+  const [isBatchConverting, setIsBatchConverting] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const [globalError, setGlobalError] = useState<string | null>(null);
+  const [statusBanner, setStatusBanner] = useState<string | null>(null);
+
+  const [cameraPreset, setCameraPreset] = useState<CameraPreset>("perspective");
+  const [autoRotate, setAutoRotate] = useState(false);
+
+  const meshCacheRef = useRef<Map<string, PlateMeshPayload>>(new Map());
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
+
+  const selectedItem = items.find((i) => i.id === selectedId) ?? null;
+
+  useEffect(() => {
+    tauriClient
+      .getProfileCatalog()
+      .then((cat) => {
+        setCatalog(cat);
+        // Asegurar que el ID guardado exista en el catalogo
+        if (
+          cat.printers.length > 0 &&
+          !cat.printers.some((p) => p.id === optionsRef.current.targetPrinterId)
+        ) {
+          setOptions((prev) => ({ ...prev, targetPrinterId: cat.printers[0].id }));
+        }
+      })
+      .catch((err) => setGlobalError(String(err)))
+      .finally(() => setInitializingCatalog(false));
+  }, []);
+
+  const loadFiles = useCallback(
+    async (paths: string[]) => {
+      const valid = paths.filter((p) => p.toLowerCase().endsWith(".3mf"));
+      if (valid.length === 0) {
+        setGlobalError(t("errors.onlyThreeMf"));
+        return;
+      }
+
+      setGlobalError(null);
+      setStatusBanner(null);
+      setLoadingFiles(true);
+      try {
+        const inspected = await tauriClient.inspectFiles(
+          valid,
+          optionsRef.current
+        );
+        setItems((prev) => {
+          const map = new Map(prev.map((it) => [it.filePath, it]));
+          for (const res of inspected) {
+            map.set(res.filePath, {
+              id: res.filePath,
+              filePath: res.filePath,
+              status: "pending",
+              inspect: res,
+            });
+          }
+          return Array.from(map.values());
+        });
+        if (inspected.length > 0) {
+          const first = inspected[0];
+          setSelectedId(first.filePath);
+          setActivePlateId(first.plates[0]?.plateId ?? 1);
+        }
+      } catch (err) {
+        setGlobalError(t("errors.inspectFailed", { error: String(err) }));
+      } finally {
+        setLoadingFiles(false);
+      }
+    },
+    [t]
+  );
+
+  // Escuchar Drag & Drop nativo de Tauri v2
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    getCurrentWebview()
+      .onDragDropEvent((event) => {
+        if (event.payload.type === "over" || event.payload.type === "enter") {
+          setIsDragging(true);
+        } else if (event.payload.type === "leave") {
+          setIsDragging(false);
+        } else if (event.payload.type === "drop") {
+          setIsDragging(false);
+          if (event.payload.paths.length > 0) {
+            void loadFiles(event.payload.paths);
+          }
+        }
+      })
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => {
+        // Ignorar si se ejecuta fuera de contexto Tauri (ej. preview web)
+      });
+
+    return () => {
+      if (unlisten) unlisten();
+    };
+  }, [loadFiles]);
+
+  // Cargar geometria 3D de la placa activa (con cache por impresora, placa y re-centrado)
+  useEffect(() => {
+    if (!selectedItem) {
+      setMeshPayload(null);
+      return;
+    }
+    const cacheKey = `${selectedItem.filePath}::${activePlateId}::${options.targetPrinterId}::${options.recenterIfDifferentBed}`;
+    const cached = meshCacheRef.current.get(cacheKey);
+    if (cached) {
+      setMeshPayload(cached);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingMesh(true);
+    tauriClient
+      .getPlateMesh(selectedItem.filePath, activePlateId, options)
+      .then((payload) => {
+        if (cancelled) return;
+        meshCacheRef.current.set(cacheKey, payload);
+        setMeshPayload(payload);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setGlobalError(t("errors.meshFailed", { error: String(err) }));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingMesh(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    selectedItem?.filePath,
+    activePlateId,
+    options.targetPrinterId,
+    options.recenterIfDifferentBed,
+    t,
+  ]);
+
+  const handleAddFiles = async () => {
+    try {
+      const picked = await tauriClient.pickThreeMfFiles();
+      if (picked.length > 0) {
+        await loadFiles(picked);
+      }
+    } catch (err) {
+      setGlobalError(String(err));
+    }
+  };
+
+  const handlePickOutputDir = async () => {
+    try {
+      const dir = await tauriClient.pickOutputDirectory();
+      if (dir) {
+        setOptions((prev) => ({ ...prev, outputDir: dir }));
+      }
+    } catch (err) {
+      setGlobalError(String(err));
+    }
+  };
+
+  const handleImportLocale = async () => {
+    setGlobalError(null);
+    setStatusBanner(null);
+    try {
+      const filePath = await tauriClient.pickLocaleFile();
+      if (!filePath) return;
+      const rawJson = await tauriClient.readLocaleFile(filePath);
+      const imported = importLocaleJson(rawJson);
+      setStatusBanner(
+        t("language.importSuccess", { name: imported.nativeName })
+      );
+    } catch {
+      setGlobalError(t("language.importErrorInvalid"));
+    }
+  };
+
+  const handleChangeOptions = async (patch: Partial<ConversionOptions>) => {
+    const next = { ...options, ...patch };
+
+    if (patch.targetPrinterId !== undefined) {
+      try {
+        localStorage.setItem(STORAGE_PRINTER_KEY, patch.targetPrinterId);
+      } catch {
+        // Ignorar si almacenamiento esta bloqueado
+      }
+      const targetSpec = catalog?.printers.find(
+        (p) => p.id === patch.targetPrinterId
+      );
+      if (
+        targetSpec &&
+        !targetSpec.nozzles.includes(next.nozzleDiameter)
+      ) {
+        next.nozzleDiameter = targetSpec.nozzles.includes("0.4")
+          ? "0.4"
+          : (targetSpec.nozzles[0] ?? "0.4");
+      }
+    }
+
+    setOptions(next);
+
+    if (
+      items.length > 0 &&
+      (patch.targetPrinterId !== undefined ||
+        patch.filamentBrand !== undefined ||
+        patch.nozzleDiameter !== undefined ||
+        patch.recenterIfDifferentBed !== undefined)
+    ) {
+      try {
+        const refreshed = await tauriClient.inspectFiles(
+          items.map((i) => i.filePath),
+          next
+        );
+        const byPath = new Map(refreshed.map((r) => [r.filePath, r]));
+        setItems((prev) =>
+          prev.map((it) => ({
+            ...it,
+            status:
+              patch.targetPrinterId !== undefined ? "pending" : it.status,
+            result:
+              patch.targetPrinterId !== undefined ? undefined : it.result,
+            inspect: byPath.get(it.filePath) ?? it.inspect,
+          }))
+        );
+      } catch {
+        // Mantener inspeccion actual si falla un refresco
+      }
+    }
+  };
+
+  const handleConvertCurrent = async () => {
+    if (!selectedItem) return;
+    const targetId = selectedItem.id;
+    setItems((prev) =>
+      prev.map((it) =>
+        it.id === targetId
+          ? { ...it, status: "converting", errorMessage: undefined }
+          : it
+      )
+    );
+
+    try {
+      const res = await tauriClient.convertFile(selectedItem.filePath, options);
+      setItems((prev) =>
+        prev.map((it) =>
+          it.id === targetId ? { ...it, status: "done", result: res } : it
+        )
+      );
+    } catch (err) {
+      setItems((prev) =>
+        prev.map((it) =>
+          it.id === targetId
+            ? { ...it, status: "error", errorMessage: String(err) }
+            : it
+        )
+      );
+    }
+  };
+
+  const handleConvertAll = async () => {
+    if (items.length === 0) return;
+    setIsBatchConverting(true);
+    setItems((prev) =>
+      prev.map((it) => ({
+        ...it,
+        status: "converting",
+        errorMessage: undefined,
+      }))
+    );
+
+    for (const item of items) {
+      try {
+        const res = await tauriClient.convertFile(item.filePath, options);
+        setItems((prev) =>
+          prev.map((it) =>
+            it.id === item.id ? { ...it, status: "done", result: res } : it
+          )
+        );
+      } catch (err) {
+        setItems((prev) =>
+          prev.map((it) =>
+            it.id === item.id
+              ? { ...it, status: "error", errorMessage: String(err) }
+              : it
+          )
+        );
+      }
+    }
+    setIsBatchConverting(false);
+  };
+
+  const handleSelectQueueItem = (id: string) => {
+    setSelectedId(id);
+    const target = items.find((i) => i.id === id);
+    setActivePlateId(target?.inspect.plates[0]?.plateId ?? 1);
+  };
+
+  const handleRemoveQueueItem = (id: string) => {
+    setItems((prev) => {
+      const remaining = prev.filter((i) => i.id !== id);
+      if (selectedId === id) {
+        const next = remaining[0] ?? null;
+        setSelectedId(next?.id ?? null);
+        setActivePlateId(next?.inspect.plates[0]?.plateId ?? 1);
+      }
+      return remaining;
+    });
+  };
+
+  return (
+    <ConverterWorkspaceTemplate
+      items={items}
+      selectedItem={selectedItem}
+      activePlateId={activePlateId}
+      meshPayload={meshPayload}
+      initializingCatalog={initializingCatalog}
+      loadingFiles={loadingFiles}
+      loadingMesh={loadingMesh}
+      isBatchConverting={isBatchConverting}
+      isDragging={isDragging}
+      globalError={globalError}
+      statusBanner={statusBanner}
+      catalog={catalog}
+      options={options}
+      cameraPreset={cameraPreset}
+      autoRotate={autoRotate}
+      onAddFiles={handleAddFiles}
+      onPickOutputDir={handlePickOutputDir}
+      onClearOutputDir={() => setOptions((prev) => ({ ...prev, outputDir: null }))}
+      onClearQueue={() => {
+        setItems([]);
+        setSelectedId(null);
+        setMeshPayload(null);
+      }}
+      onImportLocale={() => void handleImportLocale()}
+      onSelectQueueItem={handleSelectQueueItem}
+      onRemoveQueueItem={handleRemoveQueueItem}
+      onSelectPlate={setActivePlateId}
+      onChangeOptions={handleChangeOptions}
+      onConvertCurrent={handleConvertCurrent}
+      onConvertAll={handleConvertAll}
+      onRevealInFileManager={(p) => void tauriClient.revealInFileManager(p)}
+      onOpenInSlicer={(p) => void tauriClient.openInSlicer(p)}
+      onSelectCameraPreset={setCameraPreset}
+      onToggleAutoRotate={() => setAutoRotate((v) => !v)}
+    />
+  );
+};

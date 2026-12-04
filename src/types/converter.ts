@@ -1,0 +1,145 @@
+export type BedType = "textured_pei" | "smooth_pei" | "cool_plate";
+export type FilamentBrand = "generic" | "flashforge";
+export type WarningLevel = "info" | "warning" | "error";
+export type CameraPreset = "perspective" | "top" | "front";
+
+export interface ConversionOptions {
+  targetPrinterId: string;
+  nozzleDiameter: string;
+  bedType: BedType;
+  filamentBrand: FilamentBrand;
+  recenterIfDifferentBed: boolean;
+  outputDir: string | null;
+}
+
+export interface ConversionWarning {
+  level: WarningLevel;
+  code: string;
+  message: string;
+  params?: Record<string, string>;
+}
+
+export interface FilamentInfo {
+  index: number;
+  color: string;
+  material: string;
+  sourceProfile: string;
+  mappedProfile: string;
+  nozzleTemp: string | null;
+  bedTemp: string | null;
+}
+
+export interface DesignerSettingsSummary {
+  layerHeight: string;
+  initialLayerHeight: string;
+  wallLoops: string;
+  sparseInfillDensity: string;
+  sparseInfillPattern: string;
+  enableSupport: boolean;
+  supportType: string;
+  supportStyle: string;
+  brimType: string;
+  seamsOrIroning: string;
+  preservedOverrideCount: number;
+}
+
+export interface PlateDimensions {
+  widthMm: number;
+  depthMm: number;
+  heightMm: number;
+  marginXMm: number;
+  marginYMm: number;
+  fitsBed: boolean;
+}
+
+export interface PlateInfo {
+  plateId: number;
+  name: string;
+  objectCount: number;
+  thumbnailDataUrl: string | null;
+  dimensions: PlateDimensions;
+  objectIds: string[];
+}
+
+export interface InspectResult {
+  filePath: string;
+  fileName: string;
+  fileSizeBytes: number;
+  modelTitle: string;
+  designer: string;
+  sourcePrinter: string;
+  sourceNozzle: string;
+  sourceBedSize: [number, number];
+  filaments: FilamentInfo[];
+  plates: PlateInfo[];
+  designerSettings: DesignerSettingsSummary;
+  warnings: ConversionWarning[];
+  hasMultiColorOverflow: boolean;
+}
+
+export interface MeshPartData {
+  partName: string;
+  colorHex: string;
+  extruderIndex: number;
+  positions: number[];
+  indices: number[];
+}
+
+export interface PlateMeshPayload {
+  plateId: number;
+  dimensions: PlateDimensions;
+  bedSize: [number, number, number];
+  parts: MeshPartData[];
+}
+
+export interface ConversionResult {
+  sourcePath: string;
+  outputPath: string;
+  outputFileName: string;
+  targetPrinterName: string;
+  nozzleDiameter: string;
+  appliedProcessProfile: string;
+  filamentCountFinal: number;
+  preservedSettingsCount: number;
+  recentered: boolean;
+  warnings: ConversionWarning[];
+}
+
+export interface BedOptionInfo {
+  id: BedType;
+  label: string;
+  slicerName: string;
+}
+
+export interface PrinterProfileSpec {
+  id: string;
+  name: string;
+  displayOrder: number;
+  fileSuffix: string;
+  bedWidth: number;
+  bedDepth: number;
+  bedHeight: number;
+  bedOriginX: number;
+  bedOriginY: number;
+  physicalExtruders: number;
+  minFilamentSlots: number;
+  supportsMultiColorHardware: boolean;
+  plateSpacingMm: number;
+  nozzles: string[];
+}
+
+export interface PrinterProfileInfo {
+  printers: PrinterProfileSpec[];
+  bedTypes: BedOptionInfo[];
+}
+
+export type QueueItemStatus = "pending" | "converting" | "done" | "error";
+
+export interface QueueItem {
+  id: string;
+  filePath: string;
+  status: QueueItemStatus;
+  inspect: InspectResult;
+  result?: ConversionResult;
+  errorMessage?: string;
+}

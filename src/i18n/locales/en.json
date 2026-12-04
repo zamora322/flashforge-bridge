@@ -1,0 +1,118 @@
+{
+  "_meta": {
+    "code": "en",
+    "name": "English",
+    "nativeName": "English"
+  },
+  "app": {
+    "name": "Flashforge Bridge",
+    "windowTitle": "Flashforge Bridge — 3MF Converter",
+    "loadingProfiles": "Loading Flashforge profiles...",
+    "localBadge": "100% local · Flashforge",
+    "heroTitlePrefix": "Convert MakerWorld 3MF files for your",
+    "heroTitleHighlight": "{{printer}}",
+    "heroSubtitle": "Replaces Bambu Lab machine profiles with official {{printer}} profiles while keeping layer height, walls, infill, supports, and project colors intact.",
+    "selectPrinterPrompt": "Which Flashforge printer do you have?",
+    "analyzingFile": "Analyzing .3mf file structure...",
+    "dropOverlayTitle": "Drop your .3mf files here",
+    "dropOverlaySubtitle": "They will be added to the Flashforge conversion queue"
+  },
+  "header": {
+    "outputLabel": "Output:",
+    "sameFolder": "Same folder as source",
+    "changeOutput": "Change",
+    "resetOutputTooltip": "Use source file folder",
+    "addFiles": "Add .3mf",
+    "clearQueueTooltip": "Clear list"
+  },
+  "dropzone": {
+    "title": "Drop your .3mf files here",
+    "subtitle": "Compatible with MakerWorld, Bambu Studio, Printables, and OrcaSlicer projects. You can load one or multiple files at once.",
+    "selectButton": "Select .3mf files",
+    "featureLocal": "100% local on your computer",
+    "featurePreserved": "Preserves author settings & supports",
+    "featureMulticolor": "Keeps all colors (even 5+)"
+  },
+  "queue": {
+    "platesCount": "{{count}} plates",
+    "colorsCount": "{{count}} col.",
+    "converting": "Converting...",
+    "convertAll": "Convert all ({{count}})",
+    "reconvertAll": "Reconvert all ({{count}})",
+    "removeTooltip": "Remove from queue"
+  },
+  "plates": {
+    "indicator": "Plate {{current}} of {{total}}",
+    "plateNumber": "Plate {{number}}",
+    "pieceSingular": "1 part",
+    "piecePlural": "{{count}} parts"
+  },
+  "inspector": {
+    "previewBadge": "Preview",
+    "sourceLabel": "Source: {{printer}} ({{nozzle}} mm)",
+    "designerLabel": "Designer: {{designer}} · {{fileName}}",
+    "fitsBed": "{{plateName}} fits on the {{printer}} build plate, with {{margin}} mm clearance per side.",
+    "exceedsBed": "{{plateName}} exceeds the {{printer}} build volume ({{width}} × {{depth}} × {{height}} mm).",
+    "convertButton": "Convert for {{printer}}",
+    "convertingButton": "Converting for {{printer}}...",
+    "conversionDoneTitle": "Conversion ready: {{fileName}}",
+    "conversionDoneSummary": "Profile: {{profile}} · {{filaments}} filaments · {{settings}} settings preserved",
+    "recenteredTag": " · Bed recentered",
+    "showInFolder": "Show in folder",
+    "openInSlicer": "Open in slicer",
+    "printerLabel": "Printer",
+    "nozzleLabel": "Nozzle",
+    "bedSurfaceLabel": "Bed surface",
+    "filamentProfileLabel": "Filament profile",
+    "filamentBrandGeneric": "Generic (Flashforge)",
+    "filamentBrandFlashforge": "Flashforge Official",
+    "recenterLabel": "Recenter bed",
+    "recenterHint": "If sourced from A1 mini or another bed size",
+    "colorsHeading": "Colors & filaments ({{count}})",
+    "filamentChangeBadge": "Filament swap active",
+    "singleExtruderBadge": "Single extruder",
+    "swapSlotTag": "Swap",
+    "designerSettingsHeading": "Preserved designer settings",
+    "pickAnotherFile": "Choose another .3mf file"
+  },
+  "designerSummary": {
+    "layerHeight": "Layer height",
+    "walls": "Walls",
+    "wallsValue": "{{count}} perimeters",
+    "infill": "Infill",
+    "supports": "Supports",
+    "supportsDisabled": "Disabled"
+  },
+  "bedTypes": {
+    "textured_pei": "Textured PEI",
+    "smooth_pei": "Smooth PEI / High Temp",
+    "cool_plate": "Cool Plate"
+  },
+  "viewport": {
+    "loadingMesh": "Loading 3D plate geometry...",
+    "initializing": "Initializing 3D viewer...",
+    "perspective": "Perspective",
+    "top": "Top",
+    "front": "Front",
+    "autoRotate": "Auto rotate",
+    "loadingAria": "Loading"
+  },
+  "warnings": {
+    "MULTI_COLOR_FILAMENT_CHANGE": "Detected {{count}} colors/filaments. All were preserved intact so {{printer}} can handle filament swaps.",
+    "SINGLE_EXTRUDER_MULTICOLOR": "Detected {{count}} colors, while {{printer}} is a single-extruder printer. Colors were preserved for manual filament swaps or slicer reassignment.",
+    "DIFFERENT_SOURCE_BED": "Source bed {{srcW}}×{{srcD}} mm detected; it will be adjusted to the {{dstW}}×{{dstD}} mm bed.",
+    "PLATE_EXCEEDS_BED": "{{plateName}} exceeds {{printer}} build limits ({{width}} × {{depth}} × {{height}} mm)."
+  },
+  "errors": {
+    "onlyThreeMf": "Only .3mf files are supported.",
+    "inspectFailed": "Could not inspect file: {{error}}",
+    "meshFailed": "Error loading 3D mesh: {{error}}"
+  },
+  "language": {
+    "selectorLabel": "Language",
+    "addLanguageOption": "+ Add language (.json)...",
+    "removeCustomTooltip": "Remove imported language",
+    "importSuccess": "Language \"{{name}}\" loaded successfully.",
+    "importErrorInvalid": "Invalid language file. It must be a JSON containing _meta.code, _meta.nativeName, and translation keys."
+  }
+}

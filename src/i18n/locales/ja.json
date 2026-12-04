@@ -1,0 +1,118 @@
+{
+  "_meta": {
+    "code": "ja",
+    "name": "Japanese",
+    "nativeName": "日本語"
+  },
+  "app": {
+    "name": "Flashforge Bridge",
+    "windowTitle": "Flashforge Bridge — 3MF コンバーター",
+    "loadingProfiles": "Flashforge プロファイルを読み込み中...",
+    "localBadge": "100% ローカル · Flashforge",
+    "heroTitlePrefix": "MakerWorld の 3MF ファイルを変換：",
+    "heroTitleHighlight": "{{printer}}",
+    "heroSubtitle": "Bambu Lab の機種プロファイルを公式の {{printer}} プロファイルへ置き換え、積層ピッチ・ウォール数・インフィル・サポート・カラー設定をそのまま保持します。",
+    "selectPrinterPrompt": "お使いの Flashforge プリンターを選択してください",
+    "analyzingFile": ".3mf ファイル構造を解析中...",
+    "dropOverlayTitle": "ここに .3mf ファイルをドロップ",
+    "dropOverlaySubtitle": "Flashforge 変換キューに追加されます"
+  },
+  "header": {
+    "outputLabel": "出力先:",
+    "sameFolder": "元ファイルと同じフォルダ",
+    "changeOutput": "変更",
+    "resetOutputTooltip": "元ファイルと同じフォルダを使用",
+    "addFiles": ".3mf を追加",
+    "clearQueueTooltip": "リストをクリア"
+  },
+  "dropzone": {
+    "title": "ここに .3mf ファイルをドラッグ＆ドロップ",
+    "subtitle": "MakerWorld・Bambu Studio・Printables・OrcaSlicer のプロジェクトに対応。1つまたは複数ファイルをまとめて読み込めます。",
+    "selectButton": ".3mf ファイルを選択",
+    "featureLocal": "PC 上で 100% ローカル処理",
+    "featurePreserved": "作者の印刷設定とサポートを保持",
+    "featureMulticolor": "すべての色を保持（5色以上も対応）"
+  },
+  "queue": {
+    "platesCount": "{{count}} プレート",
+    "colorsCount": "{{count}} 色",
+    "converting": "変換中...",
+    "convertAll": "すべて変換 ({{count}})",
+    "reconvertAll": "すべて再変換 ({{count}})",
+    "removeTooltip": "キューから削除"
+  },
+  "plates": {
+    "indicator": "プレート {{current}} / {{total}}",
+    "plateNumber": "プレート {{number}}",
+    "pieceSingular": "1 パーツ",
+    "piecePlural": "{{count}} パーツ"
+  },
+  "inspector": {
+    "previewBadge": "プレビュー",
+    "sourceLabel": "元プロファイル: {{printer}} ({{nozzle}} mm)",
+    "designerLabel": "制作者: {{designer}} · {{fileName}}",
+    "fitsBed": "{{plateName}} は {{printer}} のビルドプレートに収まります（各辺 {{margin}} mm の余裕）。",
+    "exceedsBed": "{{plateName}} は {{printer}} の造形サイズを超えています ({{width}} × {{depth}} × {{height}} mm)。",
+    "convertButton": "{{printer}} 用に変換",
+    "convertingButton": "{{printer}} 用に変換中...",
+    "conversionDoneTitle": "変換完了: {{fileName}}",
+    "conversionDoneSummary": "プロファイル: {{profile}} · フィラメント {{filaments}} 種 · {{settings}} 個の設定を保持",
+    "recenteredTag": " · ベッド中央を再配置",
+    "showInFolder": "フォルダで表示",
+    "openInSlicer": "スライサーで開く",
+    "printerLabel": "プリンター",
+    "nozzleLabel": "ノズル",
+    "bedSurfaceLabel": "ビルドプレート",
+    "filamentProfileLabel": "フィラメント設定",
+    "filamentBrandGeneric": "Generic (Flashforge)",
+    "filamentBrandFlashforge": "Flashforge 公式",
+    "recenterLabel": "ベッド中央に再配置",
+    "recenterHint": "A1 mini など異なるベッドサイズ由来の場合",
+    "colorsHeading": "カラーとフィラメント ({{count}})",
+    "filamentChangeBadge": "フィラメント交換対応",
+    "singleExtruderBadge": "シングルエクストルーダー",
+    "swapSlotTag": "交換",
+    "designerSettingsHeading": "保持された作者の印刷設定",
+    "pickAnotherFile": "別の .3mf ファイルを選択"
+  },
+  "designerSummary": {
+    "layerHeight": "積層ピッチ",
+    "walls": "ウォール",
+    "wallsValue": "{{count}} 周",
+    "infill": "インフィル",
+    "supports": "サポート",
+    "supportsDisabled": "無効"
+  },
+  "bedTypes": {
+    "textured_pei": "テクスチャ PEI",
+    "smooth_pei": "スムーズ PEI / 高温",
+    "cool_plate": "クールプレート"
+  },
+  "viewport": {
+    "loadingMesh": "プレートの 3D 形状を読み込み中...",
+    "initializing": "3D ビューアーを初期化中...",
+    "perspective": "パース",
+    "top": "上面",
+    "front": "正面",
+    "autoRotate": "自動回転",
+    "loadingAria": "読み込み中"
+  },
+  "warnings": {
+    "MULTI_COLOR_FILAMENT_CHANGE": "{{count}} 色／フィラメントを検出しました。{{printer}} でフィラメント交換が行えるよう、すべて省略せずに保持しました。",
+    "SINGLE_EXTRUDER_MULTICOLOR": "{{count}} 色を検出しましたが、{{printer}} はシングルエクストルーダー機です。手動交換やスライサーでの再割り当てのためカラー情報は保持しています。",
+    "DIFFERENT_SOURCE_BED": "元のベッドサイズ {{srcW}}×{{srcD}} mm を検出しました。{{dstW}}×{{dstD}} mm ベッドに合わせて調整します。",
+    "PLATE_EXCEEDS_BED": "{{plateName}} は {{printer}} の造形範囲 ({{width}} × {{depth}} × {{height}} mm) を超えています。"
+  },
+  "errors": {
+    "onlyThreeMf": ".3mf ファイルのみ対応しています。",
+    "inspectFailed": "ファイルを読み込めませんでした: {{error}}",
+    "meshFailed": "3D メッシュの読み込みエラー: {{error}}"
+  },
+  "language": {
+    "selectorLabel": "言語",
+    "addLanguageOption": "+ 言語ファイルを追加 (.json)...",
+    "removeCustomTooltip": "インポートした言語を削除",
+    "importSuccess": "言語「{{name}}」を読み込みました。",
+    "importErrorInvalid": "無効な言語ファイルです。_meta.code・_meta.nativeName と翻訳キーを含む JSON を指定してください。"
+  }
+}

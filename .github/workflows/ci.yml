@@ -1,0 +1,86 @@
+name: Cross-Platform CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-latest, windows-latest]
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux Tauri system dependencies
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libssl-dev \
+            libxdo-dev
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Verify locale JSON parity
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, re
+
+          def flatten(d, prefix=""):
+              out = {}
+              for k, v in d.items():
+                  path = f"{prefix}.{k}" if prefix else k
+                  if isinstance(v, dict):
+                      out.update(flatten(v, path))
+                  else:
+                      out[path] = v
+              return out
+
+          locales_dir = pathlib.Path("src/i18n/locales")
+          en = flatten(json.loads((locales_dir / "en.json").read_text(encoding="utf-8")))
+          for p in sorted(locales_dir.glob("*.json")):
+              data = flatten(json.loads(p.read_text(encoding="utf-8")))
+              missing = set(en) - set(data)
+              assert not missing, f"{p.name} is missing keys: {missing}"
+              for k in en:
+                  if k in data:
+                      p_en = set(re.findall(r"\{\{(\w+)\}\}", str(en[k])))
+                      p_loc = set(re.findall(r"\{\{(\w+)\}\}", str(data[k])))
+                      assert p_en == p_loc, f"{p.name} placeholder mismatch at {k}: {p_en} vs {p_loc}"
+              print(f"Verified {p.name}: {len(data)} keys")
+          PY
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Type-check and build frontend
+        run: npm run build
+
+      - name: Run Rust unit and integration tests
+        working-directory: src-tauri
+        run: cargo test

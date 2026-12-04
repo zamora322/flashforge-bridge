@@ -1,0 +1,950 @@
+{
+  "printer_id": "creator5_pro",
+  "printer_name": "Flashforge Creator 5 Pro",
+  "display_order": 2,
+  "file_suffix": "_CREATOR5PRO",
+  "bed_width": 256.0,
+  "bed_depth": 256.0,
+  "bed_height": 256.0,
+  "bed_origin_x": 0.0,
+  "bed_origin_y": 0.0,
+  "physical_extruders": 4,
+  "min_filament_slots": 4,
+  "supports_multi_color_hardware": true,
+  "plate_spacing_mm": 306.0,
+  "slicer_version": "2.3.2",
+  "nozzles": [
+    "0.25",
+    "0.4",
+    "0.6",
+    "0.8"
+  ],
+  "machines": [
+    {
+      "nozzle": "0.25",
+      "profile_name": "Flashforge Creator 5 Pro 0.25 nozzle",
+      "file": "machines/0.25.json"
+    },
+    {
+      "nozzle": "0.4",
+      "profile_name": "Flashforge Creator 5 Pro 0.4 nozzle",
+      "file": "machines/0.4.json"
+    },
+    {
+      "nozzle": "0.6",
+      "profile_name": "Flashforge Creator 5 Pro 0.6 nozzle",
+      "file": "machines/0.6.json"
+    },
+    {
+      "nozzle": "0.8",
+      "profile_name": "Flashforge Creator 5 Pro 0.8 nozzle",
+      "file": "machines/0.8.json"
+    }
+  ],
+  "processes": [
+    {
+      "id": "0.08mm Standard @FF C5 0.25 nozzle",
+      "nozzle": "0.25",
+      "layer_height": 0.08,
+      "file": "processes/0.08mm_Standard_FF_C5_0.25_nozzle.json"
+    },
+    {
+      "id": "0.08mm Standard @FF C5",
+      "nozzle": "0.4",
+      "layer_height": 0.08,
+      "file": "processes/0.08mm_Standard_FF_C5.json"
+    },
+    {
+      "id": "0.10mm Standard @FF C5 0.25 nozzle",
+      "nozzle": "0.25",
+      "layer_height": 0.1,
+      "file": "processes/0.10mm_Standard_FF_C5_0.25_nozzle.json"
+    },
+    {
+      "id": "0.10mm Standard @FF C5",
+      "nozzle": "0.4",
+      "layer_height": 0.1,
+      "file": "processes/0.10mm_Standard_FF_C5.json"
+    },
+    {
+      "id": "0.12mm Standard @FF C5 0.25 nozzle",
+      "nozzle": "0.25",
+      "layer_height": 0.12,
+      "file": "processes/0.12mm_Standard_FF_C5_0.25_nozzle.json"
+    },
+    {
+      "id": "0.12mm Standard @FF C5",
+      "nozzle": "0.4",
+      "layer_height": 0.12,
+      "file": "processes/0.12mm_Standard_FF_C5.json"
+    },
+    {
+      "id": "0.14mm Standard @FF C5 0.25 nozzle",
+      "nozzle": "0.25",
+      "layer_height": 0.14,
+      "file": "processes/0.14mm_Standard_FF_C5_0.25_nozzle.json"
+    },
+    {
+      "id": "0.18mm Standard @FF C5 0.6 nozzle",
+      "nozzle": "0.6",
+      "layer_height": 0.18,
+      "file": "processes/0.18mm_Standard_FF_C5_0.6_nozzle.json"
+    },
+    {
+      "id": "0.20mm Standard @FF C5",
+      "nozzle": "0.4",
+      "layer_height": 0.2,
+      "file": "processes/0.20mm_Standard_FF_C5.json"
+    },
+    {
+      "id": "0.24mm Standard @FF C5",
+      "nozzle": "0.4",
+      "layer_height": 0.24,
+      "file": "processes/0.24mm_Standard_FF_C5.json"
+    },
+    {
+      "id": "0.30mm Standard @FF C5 0.6 nozzle",
+      "nozzle": "0.6",
+      "layer_height": 0.3,
+      "file": "processes/0.30mm_Standard_FF_C5_0.6_nozzle.json"
+    },
+    {
+      "id": "0.32mm Standard @FF C5 0.8 nozzle",
+      "nozzle": "0.8",
+      "layer_height": 0.32,
+      "file": "processes/0.32mm_Standard_FF_C5_0.8_nozzle.json"
+    },
+    {
+      "id": "0.42mm Standard @FF C5 0.6 nozzle",
+      "nozzle": "0.6",
+      "layer_height": 0.42,
+      "file": "processes/0.42mm_Standard_FF_C5_0.6_nozzle.json"
+    },
+    {
+      "id": "0.48mm Standard @FF C5 0.8 nozzle",
+      "nozzle": "0.8",
+      "layer_height": 0.48,
+      "file": "processes/0.48mm_Standard_FF_C5_0.8_nozzle.json"
+    },
+    {
+      "id": "0.4mm Standard @FF C5 0.8 nozzle",
+      "nozzle": "0.8",
+      "layer_height": 0.4,
+      "file": "processes/0.4mm_Standard_FF_C5_0.8_nozzle.json"
+    }
+  ],
+  "filaments": [
+    {
+      "id": "Flashforge ABS Basic @FF C5P 0.25 nozzle",
+      "brand": "Flashforge",
+      "material_type": "ABS",
+      "setting_id": "wkQW2V2ZGgPSXY2r",
+      "nozzles": [
+        "0.25"
+      ],
+      "file": "filaments/Flashforge_ABS_Basic_FF_C5P_0.25_nozzle.json"
+    },
+    {
+      "id": "Flashforge ABS Basic @FF C5P",
+      "brand": "Flashforge",
+      "material_type": "ABS",
+      "setting_id": "UTWbwTYuXYbBx3uw",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Flashforge_ABS_Basic_FF_C5P.json"
+    },
+    {
+      "id": "Flashforge ABS-GF @FF C5P",
+      "brand": "Flashforge",
+      "material_type": "ABS-GF",
+      "setting_id": "ycgiXY41kqNgslE3",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Flashforge_ABS-GF_FF_C5P.json"
+    },
+    {
+      "id": "Flashforge ASA Basic @FF C5P 0.25 nozzle",
+      "brand": "Flashforge",
+      "material_type": "ASA",
+      "setting_id": "0wtAxTdsmUGtBPOr",
+      "nozzles": [
+        "0.25"
+      ],
+      "file": "filaments/Flashforge_ASA_Basic_FF_C5P_0.25_nozzle.json"
+    },
+    {
+      "id": "Flashforge ASA Basic @FF C5P",
+      "brand": "Flashforge",
+      "material_type": "ASA",
+      "setting_id": "2r0kwhklE24Hp94O",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Flashforge_ASA_Basic_FF_C5P.json"
+    },
+    {
+      "id": "Flashforge ASA-CF @FF C5P",
+      "brand": "Flashforge",
+      "material_type": "ASA-CF",
+      "setting_id": "nMczAtoc5W0J2WkS",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Flashforge_ASA-CF_FF_C5P.json"
+    },
+    {
+      "id": "Flashforge ASA-GF @FF C5P",
+      "brand": "Flashforge",
+      "material_type": "ASA-GF",
+      "setting_id": "RdmsxyUGUX8Ot4oj",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Flashforge_ASA-GF_FF_C5P.json"
+    },
+    {
+      "id": "Flashforge HIPS @FF C5P 0.25 nozzle",
+      "brand": "Flashforge",
+      "material_type": "HIPS",
+      "setting_id": "ctg809VfHeOzMLOz",
+      "nozzles": [
+        "0.25"
+      ],
+      "file": "filaments/Flashforge_HIPS_FF_C5P_0.25_nozzle.json"
+    },
+    {
+      "id": "Flashforge HIPS @FF C5P",
+      "brand": "Flashforge",
+      "material_type": "HIPS",
+      "setting_id": "AEQYrT7e4Q5J2G6C",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Flashforge_HIPS_FF_C5P.json"
+    },
+    {
+      "id": "Flashforge HS PETG @FF C5P 0.25 nozzle",
+      "brand": "Flashforge",
+      "material_type": "PETG",
+      "setting_id": "ZRvvXrRLtodll1YE",
+      "nozzles": [
+        "0.25"
+      ],
+      "file": "filaments/Flashforge_HS_PETG_FF_C5P_0.25_nozzle.json"
+    },
+    {
+      "id": "Flashforge HS PETG @FF C5P",
+      "brand": "Flashforge",
+      "material_type": "PETG",
+      "setting_id": "ypxgjHl9uIMyZIce",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Flashforge_HS_PETG_FF_C5P.json"
+    },
+    {
+      "id": "Flashforge HS PLA @FF C5P 0.25 nozzle",
+      "brand": "Flashforge",
+      "material_type": "PLA",
+      "setting_id": "tI56wjbBG04Ty48D",
+      "nozzles": [
+        "0.25"
+      ],
+      "file": "filaments/Flashforge_HS_PLA_FF_C5P_0.25_nozzle.json"
+    },
+    {
+      "id": "Flashforge HS PLA @FF C5P",
+      "brand": "Flashforge",
+      "material_type": "PLA",
+      "setting_id": "xdFZUsj1cNLXdvT6",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Flashforge_HS_PLA_FF_C5P.json"
+    },
+    {
+      "id": "Flashforge PA-CF @FF C5P",
+      "brand": "Flashforge",
+      "material_type": "PA-CF",
+      "setting_id": "RX2Tg8KpwQpCbkLI",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Flashforge_PA-CF_FF_C5P.json"
+    },
+    {
+      "id": "Flashforge PAHT-CF @FF C5P",
+      "brand": "Flashforge",
+      "material_type": "PAHT-CF",
+      "setting_id": "FSfGFl7FCutxXN2l",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Flashforge_PAHT-CF_FF_C5P.json"
+    },
+    {
+      "id": "Flashforge PET-CF @FF C5P",
+      "brand": "Flashforge",
+      "material_type": "PET-CF",
+      "setting_id": "W6i9E22BVo11TeCm",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Flashforge_PET-CF_FF_C5P.json"
+    },
+    {
+      "id": "Flashforge PETG Basic @FF C5P 0.25 nozzle",
+      "brand": "Flashforge",
+      "material_type": "PETG",
+      "setting_id": "FjKdsVOwW1G0Cfdc",
+      "nozzles": [
+        "0.25"
+      ],
+      "file": "filaments/Flashforge_PETG_Basic_FF_C5P_0.25_nozzle.json"
+    },
+    {
+      "id": "Flashforge PETG Basic @FF C5P",
+      "brand": "Flashforge",
+      "material_type": "PETG",
+      "setting_id": "ZEX1N9eaEJkpr8D0",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Flashforge_PETG_Basic_FF_C5P.json"
+    },
+    {
+      "id": "Flashforge PETG Pro @FF C5P 0.25 nozzle",
+      "brand": "Flashforge",
+      "material_type": "PETG",
+      "setting_id": "9BjgNwPqMLdDwXiD",
+      "nozzles": [
+        "0.25"
+      ],
+      "file": "filaments/Flashforge_PETG_Pro_FF_C5P_0.25_nozzle.json"
+    },
+    {
+      "id": "Flashforge PETG Pro @FF C5P",
+      "brand": "Flashforge",
+      "material_type": "PETG",
+      "setting_id": "EU8Q0XLjED23MNer",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Flashforge_PETG_Pro_FF_C5P.json"
+    },
+    {
+      "id": "Flashforge PETG Transparent @FF C5P 0.25 nozzle",
+      "brand": "Flashforge",
+      "material_type": "PETG",
+      "setting_id": "Mm4eD6VpCW7PCL2q",
+      "nozzles": [
+        "0.25"
+      ],
+      "file": "filaments/Flashforge_PETG_Transparent_FF_C5P_0.25_nozzle.json"
+    },
+    {
+      "id": "Flashforge PETG Transparent @FF C5P",
+      "brand": "Flashforge",
+      "material_type": "PETG",
+      "setting_id": "66OWHhGyuaFISu6v",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Flashforge_PETG_Transparent_FF_C5P.json"
+    },
+    {
+      "id": "Flashforge PETG-CF @FF C5P",
+      "brand": "Flashforge",
+      "material_type": "PETG-CF",
+      "setting_id": "8Ns75F5n2fdQ8sDk",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Flashforge_PETG-CF_FF_C5P.json"
+    },
+    {
+      "id": "Flashforge PLA Basic @FF C5P 0.25 nozzle",
+      "brand": "Flashforge",
+      "material_type": "PLA",
+      "setting_id": "jXwrrmNfonweoNkn",
+      "nozzles": [
+        "0.25"
+      ],
+      "file": "filaments/Flashforge_PLA_Basic_FF_C5P_0.25_nozzle.json"
+    },
+    {
+      "id": "Flashforge PLA Basic @FF C5P",
+      "brand": "Flashforge",
+      "material_type": "PLA",
+      "setting_id": "Q0RsVOPLuMByur9c",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Flashforge_PLA_Basic_FF_C5P.json"
+    },
+    {
+      "id": "Flashforge PLA Color Change @FF C5P 0.25 nozzle",
+      "brand": "Flashforge",
+      "material_type": "PLA",
+      "setting_id": "gLg4OAApOFnVxh88",
+      "nozzles": [
+        "0.25"
+      ],
+      "file": "filaments/Flashforge_PLA_Color_Change_FF_C5P_0.25_nozzle.json"
+    },
+    {
+      "id": "Flashforge PLA Color Change @FF C5P",
+      "brand": "Flashforge",
+      "material_type": "PLA",
+      "setting_id": "rc00SOyIg30uE3Da",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Flashforge_PLA_Color_Change_FF_C5P.json"
+    },
+    {
+      "id": "Flashforge PLA Galaxy @FF C5P 0.25 nozzle",
+      "brand": "Flashforge",
+      "material_type": "PLA",
+      "setting_id": "ZaKxb06J6aKTav7j",
+      "nozzles": [
+        "0.25"
+      ],
+      "file": "filaments/Flashforge_PLA_Galaxy_FF_C5P_0.25_nozzle.json"
+    },
+    {
+      "id": "Flashforge PLA Galaxy @FF C5P",
+      "brand": "Flashforge",
+      "material_type": "PLA",
+      "setting_id": "9qVabnSl8xfKSIYX",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Flashforge_PLA_Galaxy_FF_C5P.json"
+    },
+    {
+      "id": "Flashforge PLA Luminous @FF C5P 0.25 nozzle",
+      "brand": "Flashforge",
+      "material_type": "PLA",
+      "setting_id": "HYiImfewdYzulXCd",
+      "nozzles": [
+        "0.25"
+      ],
+      "file": "filaments/Flashforge_PLA_Luminous_FF_C5P_0.25_nozzle.json"
+    },
+    {
+      "id": "Flashforge PLA Luminous @FF C5P",
+      "brand": "Flashforge",
+      "material_type": "PLA",
+      "setting_id": "jEUZyaEIBf2eXXeh",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Flashforge_PLA_Luminous_FF_C5P.json"
+    },
+    {
+      "id": "Flashforge PLA Matte @FF C5P 0.25 nozzle",
+      "brand": "Flashforge",
+      "material_type": "PLA",
+      "setting_id": "PeOhSQk5ZGDSyqg8",
+      "nozzles": [
+        "0.25"
+      ],
+      "file": "filaments/Flashforge_PLA_Matte_FF_C5P_0.25_nozzle.json"
+    },
+    {
+      "id": "Flashforge PLA Matte @FF C5P",
+      "brand": "Flashforge",
+      "material_type": "PLA",
+      "setting_id": "Bn2BaG7f1tkvlyYI",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Flashforge_PLA_Matte_FF_C5P.json"
+    },
+    {
+      "id": "Flashforge PLA Metal @FF C5P 0.25 nozzle",
+      "brand": "Flashforge",
+      "material_type": "PLA",
+      "setting_id": "ydIGaLpENbpD6sBM",
+      "nozzles": [
+        "0.25"
+      ],
+      "file": "filaments/Flashforge_PLA_Metal_FF_C5P_0.25_nozzle.json"
+    },
+    {
+      "id": "Flashforge PLA Metal @FF C5P",
+      "brand": "Flashforge",
+      "material_type": "PLA",
+      "setting_id": "k0AQO2dGbk0qvxzO",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Flashforge_PLA_Metal_FF_C5P.json"
+    },
+    {
+      "id": "Flashforge PLA Pro @FF C5P 0.25 nozzle",
+      "brand": "Flashforge",
+      "material_type": "PLA",
+      "setting_id": "2W4lHbqqxhe2BQtA",
+      "nozzles": [
+        "0.25"
+      ],
+      "file": "filaments/Flashforge_PLA_Pro_FF_C5P_0.25_nozzle.json"
+    },
+    {
+      "id": "Flashforge PLA Pro @FF C5P",
+      "brand": "Flashforge",
+      "material_type": "PLA",
+      "setting_id": "xOvxorpWP37CQCfi",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Flashforge_PLA_Pro_FF_C5P.json"
+    },
+    {
+      "id": "Flashforge PLA Silk @FF C5P 0.25 nozzle",
+      "brand": "Flashforge",
+      "material_type": "SILK",
+      "setting_id": "nuQwPuN2YBif6xha",
+      "nozzles": [
+        "0.25"
+      ],
+      "file": "filaments/Flashforge_PLA_Silk_FF_C5P_0.25_nozzle.json"
+    },
+    {
+      "id": "Flashforge PLA Silk @FF C5P",
+      "brand": "Flashforge",
+      "material_type": "SILK",
+      "setting_id": "xxeZ6VPjRFevxDnK",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Flashforge_PLA_Silk_FF_C5P.json"
+    },
+    {
+      "id": "Flashforge PLA Sparkle @FF C5P 0.25 nozzle",
+      "brand": "Flashforge",
+      "material_type": "PLA",
+      "setting_id": "FPz23ZPhhKDpt8s5",
+      "nozzles": [
+        "0.25"
+      ],
+      "file": "filaments/Flashforge_PLA_Sparkle_FF_C5P_0.25_nozzle.json"
+    },
+    {
+      "id": "Flashforge PLA-CF @FF C5P",
+      "brand": "Flashforge",
+      "material_type": "PLA-CF",
+      "setting_id": "xReo12oteZ4ECNJN",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Flashforge_PLA-CF_FF_C5P.json"
+    },
+    {
+      "id": "Flashforge PPA-CF @FF C5P",
+      "brand": "Flashforge",
+      "material_type": "PPA-CF",
+      "setting_id": "Jws2AaLWaNyZhqX4",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Flashforge_PPA-CF_FF_C5P.json"
+    },
+    {
+      "id": "Flashforge PPS-CF @FF C5P",
+      "brand": "Flashforge",
+      "material_type": "PPS-CF",
+      "setting_id": "UWFjBmSpUkZLBvoO",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Flashforge_PPS-CF_FF_C5P.json"
+    },
+    {
+      "id": "Flashforge PVA @FF C5P 0.25 nozzle",
+      "brand": "Flashforge",
+      "material_type": "PVA",
+      "setting_id": "0IlMifZ9VI1M0y4H",
+      "nozzles": [
+        "0.25"
+      ],
+      "file": "filaments/Flashforge_PVA_FF_C5P_0.25_nozzle.json"
+    },
+    {
+      "id": "Flashforge PVA @FF C5P",
+      "brand": "Flashforge",
+      "material_type": "PVA",
+      "setting_id": "nwgbMjLRJLtJ04ri",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Flashforge_PVA_FF_C5P.json"
+    },
+    {
+      "id": "Flashforge TPU-64D @FF C5P",
+      "brand": "Flashforge",
+      "material_type": "TPU-64D",
+      "setting_id": "hrcELA2qEMkZ6Wvj",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Flashforge_TPU-64D_FF_C5P.json"
+    },
+    {
+      "id": "Flashforge TPU-90A @FF C5P",
+      "brand": "Flashforge",
+      "material_type": "TPU-90A",
+      "setting_id": "xY03Hiidu5YNSUyZ",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Flashforge_TPU-90A_FF_C5P.json"
+    },
+    {
+      "id": "Flashforge TPU-95A @FF C5P",
+      "brand": "Flashforge",
+      "material_type": "TPU-95A",
+      "setting_id": "8MBRqfLIRdhxk1dF",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Flashforge_TPU-95A_FF_C5P.json"
+    },
+    {
+      "id": "Generic ABS @FF C5P 0.25 nozzle",
+      "brand": "Generic",
+      "material_type": "ABS",
+      "setting_id": "U8cEYAl9FUzZJLa6",
+      "nozzles": [
+        "0.25"
+      ],
+      "file": "filaments/Generic_ABS_FF_C5P_0.25_nozzle.json"
+    },
+    {
+      "id": "Generic ABS @FF C5P",
+      "brand": "Generic",
+      "material_type": "ABS",
+      "setting_id": "jBMeiE0iCJ5bGMYZ",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Generic_ABS_FF_C5P.json"
+    },
+    {
+      "id": "Generic ASA @FF C5P 0.25 nozzle",
+      "brand": "Generic",
+      "material_type": "ASA",
+      "setting_id": "PGLs3ngv5bhsVu9g",
+      "nozzles": [
+        "0.25"
+      ],
+      "file": "filaments/Generic_ASA_FF_C5P_0.25_nozzle.json"
+    },
+    {
+      "id": "Generic ASA @FF C5P",
+      "brand": "Generic",
+      "material_type": "ASA",
+      "setting_id": "778sygcg893ZoHck",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Generic_ASA_FF_C5P.json"
+    },
+    {
+      "id": "Generic BVOH @FF C5P",
+      "brand": "Generic",
+      "material_type": "BVOH",
+      "setting_id": "Eemk4OAny5OMKhgz",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Generic_BVOH_FF_C5P.json"
+    },
+    {
+      "id": "Generic HIPS @FF C5P 0.25 nozzle",
+      "brand": "Generic",
+      "material_type": "HIPS",
+      "setting_id": "a3oiy5u2rBOIrvMY",
+      "nozzles": [
+        "0.25"
+      ],
+      "file": "filaments/Generic_HIPS_FF_C5P_0.25_nozzle.json"
+    },
+    {
+      "id": "Generic HIPS @FF C5P",
+      "brand": "Generic",
+      "material_type": "HIPS",
+      "setting_id": "BFudgxH9qBrvSLkE",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Generic_HIPS_FF_C5P.json"
+    },
+    {
+      "id": "Generic HS PETG @FF C5P 0.25 nozzle",
+      "brand": "Generic",
+      "material_type": "PETG",
+      "setting_id": "0iE1okjsOotWn64P",
+      "nozzles": [
+        "0.25"
+      ],
+      "file": "filaments/Generic_HS_PETG_FF_C5P_0.25_nozzle.json"
+    },
+    {
+      "id": "Generic HS PETG @FF C5P",
+      "brand": "Generic",
+      "material_type": "PETG",
+      "setting_id": "gw2RWGZxs7t1Ki6z",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Generic_HS_PETG_FF_C5P.json"
+    },
+    {
+      "id": "Generic HS PLA @FF C5P 0.25 nozzle",
+      "brand": "Generic",
+      "material_type": "PLA",
+      "setting_id": "7lCZ27a07yVSPRYK",
+      "nozzles": [
+        "0.25"
+      ],
+      "file": "filaments/Generic_HS_PLA_FF_C5P_0.25_nozzle.json"
+    },
+    {
+      "id": "Generic HS PLA @FF C5P",
+      "brand": "Generic",
+      "material_type": "PLA",
+      "setting_id": "67oIhbcXz7XMbeHG",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Generic_HS_PLA_FF_C5P.json"
+    },
+    {
+      "id": "Generic PA-CF @FF C5P",
+      "brand": "Generic",
+      "material_type": "PA-CF",
+      "setting_id": "dXxPSicIUitvuDT3",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Generic_PA-CF_FF_C5P.json"
+    },
+    {
+      "id": "Generic PETG @FF C5P 0.25 nozzle",
+      "brand": "Generic",
+      "material_type": "PETG",
+      "setting_id": "IyzNyaFX0P1cuNxI",
+      "nozzles": [
+        "0.25"
+      ],
+      "file": "filaments/Generic_PETG_FF_C5P_0.25_nozzle.json"
+    },
+    {
+      "id": "Generic PETG @FF C5P",
+      "brand": "Generic",
+      "material_type": "PETG",
+      "setting_id": "7OEjPZdLBR2YG0fl",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Generic_PETG_FF_C5P.json"
+    },
+    {
+      "id": "Generic PETG-CF @FF C5P",
+      "brand": "Generic",
+      "material_type": "PETG-CF",
+      "setting_id": "MVQpSr38TuPTRFLx",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Generic_PETG-CF_FF_C5P.json"
+    },
+    {
+      "id": "Generic PLA @FF C5P",
+      "brand": "Generic",
+      "material_type": "PLA",
+      "setting_id": "ALRfG5zUa6ytbtho",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Generic_PLA_FF_C5P.json"
+    },
+    {
+      "id": "Generic PLA Silk @FF C5P 0.25 nozzle",
+      "brand": "Generic",
+      "material_type": "SILK",
+      "setting_id": "Q1N6QyWlGD9tRBY9",
+      "nozzles": [
+        "0.25"
+      ],
+      "file": "filaments/Generic_PLA_Silk_FF_C5P_0.25_nozzle.json"
+    },
+    {
+      "id": "Generic PLA Silk @FF C5P",
+      "brand": "Generic",
+      "material_type": "SILK",
+      "setting_id": "RnoS9bqY1TvNPtg2",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Generic_PLA_Silk_FF_C5P.json"
+    },
+    {
+      "id": "Generic PLA-CF @FF C5P",
+      "brand": "Generic",
+      "material_type": "PLA-CF",
+      "setting_id": "esJUXpV3apYIe1wF",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Generic_PLA-CF_FF_C5P.json"
+    },
+    {
+      "id": "Generic PVA @FF C5P 0.25 nozzle",
+      "brand": "Generic",
+      "material_type": "PVA",
+      "setting_id": "v5MiTcr7IPvbO43S",
+      "nozzles": [
+        "0.25"
+      ],
+      "file": "filaments/Generic_PVA_FF_C5P_0.25_nozzle.json"
+    },
+    {
+      "id": "Generic PVA @FF C5P",
+      "brand": "Generic",
+      "material_type": "PVA",
+      "setting_id": "fmS3hVpvnwvlWeMJ",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Generic_PVA_FF_C5P.json"
+    },
+    {
+      "id": "Generic TPU-64D @FF C5P",
+      "brand": "Generic",
+      "material_type": "TPU-64D",
+      "setting_id": "ERMhwufaef91KJ1d",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Generic_TPU-64D_FF_C5P.json"
+    },
+    {
+      "id": "Generic TPU-90A @FF C5P",
+      "brand": "Generic",
+      "material_type": "TPU-90A",
+      "setting_id": "3SRFjKR5ezAukLYW",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Generic_TPU-90A_FF_C5P.json"
+    },
+    {
+      "id": "Generic TPU-95A @FF C5P",
+      "brand": "Generic",
+      "material_type": "TPU-95A",
+      "setting_id": "EQzyVOtOJjpKyRMM",
+      "nozzles": [
+        "0.4",
+        "0.6",
+        "0.8"
+      ],
+      "file": "filaments/Generic_TPU-95A_FF_C5P.json"
+    }
+  ]
+}

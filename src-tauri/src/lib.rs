@@ -1,0 +1,860 @@
+pub mod application;
+pub mod domain;
+pub mod infrastructure;
+pub mod presentation;
+
+use presentation::commands::{
+    convert_3mf_batch, convert_3mf_file, get_plate_mesh, get_profile_catalog, inspect_3mf_files,
+    open_in_slicer, read_locale_file, reveal_in_file_manager, AppContainer,
+};
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let container =
+        AppContainer::build().expect("No se pudieron cargar los perfiles embebidos de Creator 5");
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .manage(container)
+        .invoke_handler(tauri::generate_handler![
+            get_profile_catalog,
+            inspect_3mf_files,
+            get_plate_mesh,
+            convert_3mf_file,
+            convert_3mf_batch,
+            reveal_in_file_manager,
+            open_in_slicer,
+            read_locale_file
+        ])
+        .run(tauri::generate_context!())
+        .expect("Error al ejecutar Flashforge Bridge");
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+    use std::path::Path;
+
+    use serde_json::{json, Map, Value};
+
+    use crate::application::settings_converter::Creator5SettingsTransformer;
+    use crate::domain::models::{BedType, ConversionOptions, FilamentBrand};
+    use crate::domain::ports::ThreeMfArchiveStore;
+    use crate::infrastructure::xml_parser::QuickXmlPlateExtractor;
+    use crate::infrastructure::zip_archive::ZipThreeMfArchiveStore;
+    use crate::presentation::commands::AppContainer;
+
+    fn make_box_object_model(id: &str, half_x: f64, half_y: f64, height: f64) -> Vec<u8> {
+        let half_z = height / 2.0;
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+  <resources>
+    <object id="{id}" type="model">
+      <mesh>
+        <vertices>
+          <vertex x="-{half_x}" y="-{half_y}" z="-{half_z}"/>
+          <vertex x="{half_x}" y="-{half_y}" z="-{half_z}"/>
+          <vertex x="{half_x}" y="{half_y}" z="-{half_z}"/>
+          <vertex x="-{half_x}" y="{half_y}" z="-{half_z}"/>
+          <vertex x="-{half_x}" y="-{half_y}" z="{half_z}"/>
+          <vertex x="{half_x}" y="-{half_y}" z="{half_z}"/>
+          <vertex x="{half_x}" y="{half_y}" z="{half_z}"/>
+          <vertex x="-{half_x}" y="{half_y}" z="{half_z}"/>
+        </vertices>
+        <triangles>
+          <triangle v1="0" v2="1" v3="2"/>
+          <triangle v1="0" v2="2" v3="3"/>
+          <triangle v1="4" v2="5" v3="6"/>
+          <triangle v1="4" v2="6" v3="7"/>
+          <triangle v1="0" v2="1" v3="5"/>
+          <triangle v1="0" v2="5" v3="4"/>
+          <triangle v1="2" v2="3" v3="7"/>
+          <triangle v1="2" v2="7" v3="6"/>
+        </triangles>
+      </mesh>
+    </object>
+  </resources>
+  <build/>
+</model>"#
+        )
+        .into_bytes()
+    }
+
+    /// Genera un archivo .3mf sintetico equivalente a un proyecto multiplaca de MakerWorld/Bambu Lab P1S.
+    fn build_bambu_multiplate_fixture(path: &Path) {
+        let mut entries = BTreeMap::new();
+        entries.insert(
+            "3D/3dmodel.model".to_string(),
+            br#"<?xml version='1.0' encoding='UTF-8'?>
+<model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06" unit="millimeter" xml:lang="en-US" requiredextensions="p" xmlns:BambuStudio="http://schemas.bambulab.com/package/2021">
+ <metadata name="Application">BambuStudio-02.06.00.51</metadata>
+ <metadata name="Title">Scanner Case</metadata>
+ <metadata name="Designer">TestDesigner</metadata>
+ <resources>
+  <object id="3" p:UUID="00000001-61cb-4c03-9d28-80fed5dfa1dc" type="model">
+   <components>
+    <component p:path="/3D/Objects/object_1.model" objectid="1" transform="1 0 0 0 1 0 0 0 1 0 0 0" />
+   </components>
+  </object>
+  <object id="5" p:UUID="00000002-61cb-4c03-9d28-80fed5dfa1dc" type="model">
+   <components>
+    <component p:path="/3D/Objects/object_2.model" objectid="4" transform="1 0 0 0 1 0 0 0 1 0 0 0" />
+   </components>
+  </object>
+  <object id="7" p:UUID="00000003-61cb-4c03-9d28-80fed5dfa1dc" type="model">
+   <components>
+    <component p:path="/3D/Objects/object_3.model" objectid="6" transform="1 0 0 0 1 0 0 0 1 0 0 0" />
+   </components>
+  </object>
+  <object id="9" p:UUID="00000004-61cb-4c03-9d28-80fed5dfa1dc" type="model">
+   <components>
+    <component p:path="/3D/Objects/object_4.model" objectid="8" transform="1 0 0 0 1 0 0 0 1 0 0 0" />
+   </components>
+  </object>
+ </resources>
+ <build p:UUID="2c7c17d8-22b5-4d84-8835-1976022ea369">
+  <item objectid="3" transform="1 0 0 0 1 0 0 0 1 128 128 18.5" printable="1" />
+  <item objectid="5" transform="1 0 0 0 1 0 0 0 1 435.2 128 22.5" printable="1" />
+  <item objectid="7" transform="1 0 0 0 1 0 0 0 1 197.875 -179.996141 3" printable="1" />
+  <item objectid="9" transform="1 0 0 0 1 0 0 0 1 58.125 -179.996141 3" printable="1" />
+ </build>
+</model>"#
+                .to_vec(),
+        );
+
+        entries.insert(
+            "3D/Objects/object_1.model".to_string(),
+            make_box_object_model("1", 90.0, 60.0, 37.0),
+        );
+        entries.insert(
+            "3D/Objects/object_2.model".to_string(),
+            make_box_object_model("4", 102.65, 72.25, 45.0),
+        );
+        entries.insert(
+            "3D/Objects/object_3.model".to_string(),
+            make_box_object_model("6", 12.0, 8.0, 6.0),
+        );
+        entries.insert(
+            "3D/Objects/object_4.model".to_string(),
+            make_box_object_model("8", 12.0, 8.0, 6.0),
+        );
+
+        entries.insert(
+            "Metadata/model_settings.config".to_string(),
+            br#"<?xml version="1.0" encoding="UTF-8"?>
+<config>
+  <object id="3"><metadata key="name" value="Lid"/><metadata key="extruder" value="1"/></object>
+  <object id="5"><metadata key="name" value="Bottom"/><metadata key="extruder" value="1"/></object>
+  <object id="7"><metadata key="name" value="Latch1"/><metadata key="extruder" value="2"/></object>
+  <object id="9"><metadata key="name" value="Latch2"/><metadata key="extruder" value="2"/></object>
+  <plate>
+    <metadata key="plater_id" value="1"/>
+    <metadata key="filament_maps" value="1 1"/>
+    <model_instance><metadata key="object_id" value="3"/><metadata key="instance_id" value="0"/></model_instance>
+  </plate>
+  <plate>
+    <metadata key="plater_id" value="2"/>
+    <metadata key="filament_maps" value="1 1"/>
+    <model_instance><metadata key="object_id" value="5"/><metadata key="instance_id" value="0"/></model_instance>
+  </plate>
+  <plate>
+    <metadata key="plater_id" value="3"/>
+    <metadata key="filament_maps" value="1 1"/>
+    <model_instance><metadata key="object_id" value="7"/><metadata key="instance_id" value="0"/></model_instance>
+    <model_instance><metadata key="object_id" value="9"/><metadata key="instance_id" value="0"/></model_instance>
+  </plate>
+</config>"#
+                .to_vec(),
+        );
+
+        let mut settings = Map::new();
+        settings.insert("printer_model".into(), json!("Bambu Lab P1S"));
+        settings.insert(
+            "printable_area".into(),
+            json!(["0x0", "256x0", "256x256", "0x256"]),
+        );
+        settings.insert("nozzle_diameter".into(), json!(["0.4"]));
+        settings.insert("layer_height".into(), json!("0.16"));
+        settings.insert("wall_loops".into(), json!("2"));
+        settings.insert("sparse_infill_density".into(), json!("15%"));
+        settings.insert("enable_support".into(), json!("1"));
+        settings.insert("support_type".into(), json!("tree(auto)"));
+        settings.insert("filament_colour".into(), json!(["#000000", "#FFFFFF"]));
+        settings.insert("filament_type".into(), json!(["PLA", "PLA"]));
+        settings.insert(
+            "filament_settings_id".into(),
+            json!([
+                "Bambu PLA Basic @BBL P1S 0.4 nozzle",
+                "Bambu PLA Basic @BBL P1S 0.4 nozzle"
+            ]),
+        );
+        entries.insert(
+            "Metadata/project_settings.config".to_string(),
+            serde_json::to_vec_pretty(&settings).unwrap(),
+        );
+
+        entries.insert(
+            "Metadata/cut_information.xml".to_string(),
+            b"<objects/>".to_vec(),
+        );
+        entries.insert(
+            "Metadata/filament_sequence.json".to_string(),
+            b"{}".to_vec(),
+        );
+        entries.insert(
+            "Metadata/plate_1.json".to_string(),
+            b"{}".to_vec(),
+        );
+
+        ZipThreeMfArchiveStore.write_archive(path, &entries).unwrap();
+    }
+
+    fn build_synthetic_3mf(
+        path: &Path,
+        project_settings: Map<String, Value>,
+        model_xml: &str,
+    ) {
+        let mut entries = BTreeMap::new();
+        entries.insert("3D/3dmodel.model".to_string(), model_xml.as_bytes().to_vec());
+        entries.insert(
+            "3D/Objects/object_1.model".to_string(),
+            br#"<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+  <resources>
+    <object id="1" type="model">
+      <mesh>
+        <vertices>
+          <vertex x="-10" y="-10" z="0"/>
+          <vertex x="10" y="-10" z="0"/>
+          <vertex x="10" y="10" z="0"/>
+          <vertex x="-10" y="10" z="0"/>
+          <vertex x="0" y="0" z="20"/>
+        </vertices>
+        <triangles>
+          <triangle v1="0" v2="1" v3="4"/>
+          <triangle v1="1" v2="2" v3="4"/>
+          <triangle v1="2" v2="3" v3="4"/>
+          <triangle v1="3" v2="0" v3="4"/>
+        </triangles>
+      </mesh>
+    </object>
+  </resources>
+  <build/>
+</model>"#
+                .to_vec(),
+        );
+        entries.insert(
+            "Metadata/project_settings.config".to_string(),
+            serde_json::to_vec_pretty(&project_settings).unwrap(),
+        );
+        entries.insert(
+            "Metadata/model_settings.config".to_string(),
+            br#"<?xml version="1.0" encoding="UTF-8"?>
+<config>
+  <object id="2">
+    <metadata key="name" value="PiezaPrueba"/>
+    <metadata key="extruder" value="1"/>
+  </object>
+  <plate>
+    <metadata key="plater_id" value="1"/>
+    <metadata key="filament_maps" value="1 1"/>
+    <model_instance>
+      <metadata key="object_id" value="2"/>
+      <metadata key="instance_id" value="0"/>
+    </model_instance>
+  </plate>
+</config>"#
+                .to_vec(),
+        );
+
+        ZipThreeMfArchiveStore.write_archive(path, &entries).unwrap();
+    }
+
+    #[test]
+    fn test_inspect_scanner_case() {
+        let container = AppContainer::build().unwrap();
+        let tmp_dir = std::env::temp_dir().join("ff_bridge_test_inspect");
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+        let src = tmp_dir.join("Scanner+Case.3mf");
+        build_bambu_multiplate_fixture(&src);
+
+        let res = container
+            .inspect_service
+            .inspect_file(&src, &ConversionOptions::default())
+            .unwrap();
+
+        assert_eq!(res.plates.len(), 3);
+        assert_eq!(res.filaments.len(), 2);
+        assert_eq!(res.filaments[0].color, "#000000");
+        assert_eq!(res.filaments[1].color, "#FFFFFF");
+        assert_eq!(res.source_printer, "Bambu Lab P1S");
+        assert_eq!(res.designer_settings.layer_height, "0.16");
+        assert_eq!(res.designer_settings.wall_loops, "2");
+        assert_eq!(res.designer_settings.sparse_infill_density, "15%");
+        assert!(res.designer_settings.enable_support);
+        assert_eq!(res.designer_settings.support_type, "tree(auto)");
+        assert!(!res.has_multi_color_overflow);
+        for plate in &res.plates {
+            assert!(plate.dimensions.width_mm > 10.0);
+            assert!(plate.dimensions.fits_bed);
+        }
+
+        let json_val = serde_json::to_value(&res).unwrap();
+        let dims0 = &json_val["plates"][0]["dimensions"];
+        let mx = dims0["marginXMm"].as_f64().expect("Falta marginXMm");
+        let my = dims0["marginYMm"].as_f64().expect("Falta marginYMm");
+        assert!(mx.is_finite() && mx >= 0.0);
+        assert!(my.is_finite() && my >= 0.0);
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn test_convert_scanner_case_matches_creator5_expectations() {
+        let container = AppContainer::build().unwrap();
+        let tmp_dir = std::env::temp_dir().join("creator5_test_convert");
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+        let src = tmp_dir.join("Scanner+Case.3mf");
+        build_bambu_multiplate_fixture(&src);
+
+        let opts = ConversionOptions {
+            target_printer_id: "creator5".to_string(),
+            nozzle_diameter: "0.4".to_string(),
+            bed_type: BedType::TexturedPei,
+            filament_brand: FilamentBrand::Generic,
+            recenter_if_different_bed: true,
+            output_dir: Some(tmp_dir.to_string_lossy().to_string()),
+        };
+
+        let result = container.convert_service.convert_file(&src, &opts).unwrap();
+        assert_eq!(result.filament_count_final, 4);
+        assert_eq!(result.output_file_name, "Scanner+Case_CREATOR5.3mf");
+
+        let orig_entries = ZipThreeMfArchiveStore.read_archive(&src).unwrap();
+        let out_entries = ZipThreeMfArchiveStore
+            .read_archive(Path::new(&result.output_path))
+            .unwrap();
+
+        // Geometrias intactas byte-a-byte
+        for name in [
+            "3D/Objects/object_1.model",
+            "3D/Objects/object_2.model",
+            "3D/Objects/object_3.model",
+            "3D/Objects/object_4.model",
+        ] {
+            assert_eq!(orig_entries.get(name), out_entries.get(name));
+        }
+
+        // Metadatos Bambu eliminados
+        assert!(!out_entries.contains_key("Metadata/cut_information.xml"));
+        assert!(!out_entries.contains_key("Metadata/filament_sequence.json"));
+        assert!(!out_entries.contains_key("Metadata/plate_1.json"));
+
+        // Verificar 3D/3dmodel.model actualizado a BambuStudio-2.3.2 y espaciado 306 mm
+        let parsed_out =
+            QuickXmlPlateExtractor::parse_3dmodel(out_entries.get("3D/3dmodel.model").unwrap())
+                .unwrap();
+        assert_eq!(parsed_out.application, "BambuStudio-2.3.2");
+        let plate2_item = parsed_out
+            .build_items
+            .iter()
+            .find(|i| i.object_id == "5")
+            .unwrap();
+        assert!((plate2_item.transform.m[9] - 434.0).abs() < 0.01);
+        let plate3_item = parsed_out
+            .build_items
+            .iter()
+            .find(|i| i.object_id == "7")
+            .unwrap();
+        assert!((plate3_item.transform.m[10] - (-178.8)).abs() < 0.05);
+
+        // Verificar Metadata/project_settings.config
+        let cfg: Map<String, Value> =
+            serde_json::from_slice(out_entries.get("Metadata/project_settings.config").unwrap())
+                .unwrap();
+        assert_eq!(
+            cfg.get("printer_model").and_then(Value::as_str),
+            Some("Flashforge Creator 5")
+        );
+        assert_eq!(
+            cfg.get("gcode_flavor").and_then(Value::as_str),
+            Some("klipper")
+        );
+        assert_eq!(
+            cfg.get("single_extruder_multi_material")
+                .and_then(Value::as_str),
+            Some("0")
+        );
+        assert_eq!(
+            cfg.get("printable_height").and_then(Value::as_str),
+            Some("256")
+        );
+        assert_eq!(
+            cfg.get("nozzle_diameter")
+                .and_then(Value::as_array)
+                .map(|a| a.len()),
+            Some(4)
+        );
+        assert_eq!(
+            cfg.get("filament_settings_id")
+                .and_then(Value::as_array)
+                .map(|a| a.len()),
+            Some(4)
+        );
+        assert_eq!(
+            cfg.get("layer_height").and_then(Value::as_str),
+            Some("0.16")
+        );
+        assert_eq!(cfg.get("wall_loops").and_then(Value::as_str), Some("2"));
+        assert_eq!(
+            cfg.get("sparse_infill_density").and_then(Value::as_str),
+            Some("15%")
+        );
+        assert_eq!(
+            cfg.get("enable_support").and_then(Value::as_str),
+            Some("1")
+        );
+        let diffs = cfg
+            .get("different_settings_to_system")
+            .and_then(Value::as_array)
+            .unwrap();
+        assert_eq!(diffs.len(), 6);
+        assert!(!diffs[0].as_str().unwrap().is_empty());
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn test_convert_preserves_more_than_4_filaments() {
+        let container = AppContainer::build().unwrap();
+        let tmp_dir = std::env::temp_dir().join("creator5_test_6colors");
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+
+        let src = tmp_dir.join("multicolor6.3mf");
+        let mut settings = Map::new();
+        settings.insert(
+            "printable_area".into(),
+            json!(["0x0", "256x0", "256x256", "0x256"]),
+        );
+        settings.insert("layer_height".into(), json!("0.20"));
+        settings.insert(
+            "filament_colour".into(),
+            json!(["#FF0000", "#00FF00", "#0000FF", "#FFFF00", "#FF00FF", "#00FFFF"]),
+        );
+        settings.insert(
+            "filament_type".into(),
+            json!(["PLA", "PLA", "PETG", "PLA", "PLA", "PETG"]),
+        );
+        settings.insert(
+            "filament_settings_id".into(),
+            json!([
+                "Bambu PLA Basic",
+                "Bambu PLA Matte",
+                "Bambu PETG HF",
+                "Bambu PLA Basic",
+                "Bambu PLA Silk",
+                "Generic PETG"
+            ]),
+        );
+
+        let model_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06">
+  <metadata name="Application">BambuStudio-02.06.00.51</metadata>
+  <resources>
+    <object id="2" type="model">
+      <components>
+        <component p:path="/3D/Objects/object_1.model" objectid="1" transform="1 0 0 0 1 0 0 0 1 0 0 0"/>
+      </components>
+    </object>
+  </resources>
+  <build>
+    <item objectid="2" transform="1 0 0 0 1 0 0 0 1 128 128 0"/>
+  </build>
+</model>"#;
+
+        build_synthetic_3mf(&src, settings, model_xml);
+
+        let opts = ConversionOptions {
+            output_dir: Some(tmp_dir.to_string_lossy().to_string()),
+            ..Default::default()
+        };
+        let res = container.convert_service.convert_file(&src, &opts).unwrap();
+        assert_eq!(res.filament_count_final, 6);
+        assert!(res
+            .warnings
+            .iter()
+            .any(|w| w.code == "MULTI_COLOR_FILAMENT_CHANGE"));
+
+        let out_entries = ZipThreeMfArchiveStore
+            .read_archive(Path::new(&res.output_path))
+            .unwrap();
+        let cfg: Map<String, Value> =
+            serde_json::from_slice(out_entries.get("Metadata/project_settings.config").unwrap())
+                .unwrap();
+
+        assert_eq!(
+            cfg.get("filament_colour").and_then(Value::as_array).map(|a| a.len()),
+            Some(6)
+        );
+        assert_eq!(
+            cfg.get("filament_type").and_then(Value::as_array).map(|a| a.len()),
+            Some(6)
+        );
+        assert_eq!(
+            cfg.get("filament_settings_id")
+                .and_then(Value::as_array)
+                .map(|a| a.len()),
+            Some(6)
+        );
+        assert_eq!(
+            cfg.get("filament_map").and_then(Value::as_array).map(|a| a.len()),
+            Some(6)
+        );
+        assert_eq!(
+            cfg.get("flush_volumes_matrix")
+                .and_then(Value::as_array)
+                .map(|a| a.len()),
+            Some(36)
+        );
+        assert_eq!(
+            cfg.get("nozzle_diameter").and_then(Value::as_array).map(|a| a.len()),
+            Some(4)
+        );
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn test_convert_recenters_smaller_bed() {
+        let container = AppContainer::build().unwrap();
+        let tmp_dir = std::env::temp_dir().join("creator5_test_recenter");
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+
+        let src = tmp_dir.join("a1mini.3mf");
+        let mut settings = Map::new();
+        settings.insert(
+            "printable_area".into(),
+            json!(["0x0", "180x0", "180x180", "0x180"]),
+        );
+        settings.insert("filament_colour".into(), json!(["#FF8800"]));
+        settings.insert("filament_type".into(), json!(["PLA"]));
+
+        let model_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06">
+  <metadata name="Application">BambuStudio-02.06.00.51</metadata>
+  <resources>
+    <object id="2" type="model">
+      <components>
+        <component p:path="/3D/Objects/object_1.model" objectid="1" transform="1 0 0 0 1 0 0 0 1 0 0 0"/>
+      </components>
+    </object>
+  </resources>
+  <build>
+    <item objectid="2" transform="1 0 0 0 1 0 0 0 1 90 90 10"/>
+  </build>
+</model>"#;
+
+        build_synthetic_3mf(&src, settings, model_xml);
+
+        let opts = ConversionOptions {
+            recenter_if_different_bed: true,
+            output_dir: Some(tmp_dir.to_string_lossy().to_string()),
+            ..Default::default()
+        };
+        let res = container.convert_service.convert_file(&src, &opts).unwrap();
+        assert!(res.recentered);
+
+        let out_entries = ZipThreeMfArchiveStore
+            .read_archive(Path::new(&res.output_path))
+            .unwrap();
+        let parsed =
+            QuickXmlPlateExtractor::parse_3dmodel(out_entries.get("3D/3dmodel.model").unwrap())
+                .unwrap();
+        let item = parsed.build_items.first().unwrap();
+        assert!((item.transform.m[9] - 128.0).abs() < 0.01);
+        assert!((item.transform.m[10] - 128.0).abs() < 0.01);
+        assert!((item.transform.m[11] - 10.0).abs() < 0.01);
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn test_extract_plate_mesh_scanner_case() {
+        let container = AppContainer::build().unwrap();
+        let tmp_dir = std::env::temp_dir().join("ff_bridge_test_mesh");
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+        let src = tmp_dir.join("Scanner+Case.3mf");
+        build_bambu_multiplate_fixture(&src);
+
+        let mesh = container
+            .inspect_service
+            .extract_plate_mesh(&src, 2, &ConversionOptions::default())
+            .unwrap();
+
+        assert_eq!(mesh.plate_id, 2);
+        assert!(!mesh.parts.is_empty());
+        assert!(mesh.parts.iter().any(|p| !p.positions.is_empty() && !p.indices.is_empty()));
+        assert!((mesh.dimensions.width_mm - 205.3).abs() < 2.0);
+        assert!((mesh.dimensions.depth_mm - 144.5).abs() < 2.0);
+        assert!((mesh.dimensions.height_mm - 45.0).abs() < 2.0);
+        // Asegurar helper de settings usado sin warnings
+        let default_bounds = Creator5SettingsTransformer::<crate::infrastructure::embedded_profiles::EmbeddedProfileRepository>::parse_bed_bounds(&Map::new());
+        assert_eq!((default_bounds.width(), default_bounds.depth()), (256.0, 256.0));
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn test_warning_params_and_locale_validation() {
+        let tmp_dir = std::env::temp_dir().join("ff_bridge_locale_test");
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+
+        let bad_ext = tmp_dir.join("fr.txt");
+        std::fs::write(&bad_ext, "{}").unwrap();
+        assert!(crate::presentation::commands::read_validated_locale_file(&bad_ext).is_err());
+
+        let ok_json = tmp_dir.join("fr.json");
+        std::fs::write(&ok_json, r#"{"_meta":{"code":"fr","nativeName":"Français"}}"#).unwrap();
+        let content = crate::presentation::commands::read_validated_locale_file(&ok_json).unwrap();
+        assert!(content.contains("Français"));
+
+        let huge_json = tmp_dir.join("huge.json");
+        let huge_bytes = vec![b'a'; 1_048_600];
+        std::fs::write(&huge_json, huge_bytes).unwrap();
+        assert!(crate::presentation::commands::read_validated_locale_file(&huge_json).is_err());
+
+        // Verificar que MULTI_COLOR_FILAMENT_CHANGE incluye params["count"]
+        let container = AppContainer::build().unwrap();
+        let mut settings = Map::new();
+        settings.insert(
+            "filament_colour".into(),
+            json!(["#111111", "#222222", "#333333", "#444444", "#555555", "#666666"]),
+        );
+        let src = tmp_dir.join("six.3mf");
+        let model_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06">
+  <resources>
+    <object id="2" type="model">
+      <components>
+        <component p:path="/3D/Objects/object_1.model" objectid="1" transform="1 0 0 0 1 0 0 0 1 0 0 0"/>
+      </components>
+    </object>
+  </resources>
+  <build><item objectid="2" transform="1 0 0 0 1 0 0 0 1 128 128 0"/></build>
+</model>"#;
+        build_synthetic_3mf(&src, settings, model_xml);
+        let inspected = container
+            .inspect_service
+            .inspect_file(&src, &ConversionOptions::default())
+            .unwrap();
+        let mc_warn = inspected
+            .warnings
+            .iter()
+            .find(|w| w.code == "MULTI_COLOR_FILAMENT_CHANGE")
+            .unwrap();
+        assert_eq!(
+            mc_warn.params.as_ref().and_then(|p| p.get("count")).map(String::as_str),
+            Some("6")
+        );
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn test_cross_platform_zip_paths_and_opener_validation() {
+        use std::io::Write;
+        use crate::domain::ports::SystemOpener;
+        use crate::infrastructure::system_opener::NativeSystemOpener;
+
+        let tmp_dir = std::env::temp_dir().join("ff_bridge_cross_platform_test");
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+
+        // Crear un ZIP simulando separadores '\' estilo Windows
+        let win_zip = tmp_dir.join("win_paths.3mf");
+        {
+            let f = std::fs::File::create(&win_zip).unwrap();
+            let mut w = zip::ZipWriter::new(f);
+            let opts = zip::write::SimpleFileOptions::default();
+            w.start_file(r"3D\3dmodel.model", opts).unwrap();
+            w.write_all(b"<model/>").unwrap();
+            w.finish().unwrap();
+        }
+
+        let entries = ZipThreeMfArchiveStore.read_archive(&win_zip).unwrap();
+        assert!(entries.contains_key("3D/3dmodel.model"));
+
+        let missing = tmp_dir.join("does_not_exist.3mf");
+        assert!(NativeSystemOpener.reveal_in_file_manager(&missing).is_err());
+        assert!(NativeSystemOpener.open_in_slicer(&missing).is_err());
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn test_convert_all_five_flashforge_printers() {
+        use crate::domain::ports::ProfileRepository;
+
+        let container = AppContainer::build().unwrap();
+        let catalog = container.repo.catalog();
+        let ids: Vec<&str> = catalog.printers.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            vec!["creator5", "creator5_pro", "ad5x", "ad5m", "ad5m_pro"]
+        );
+
+        let tmp_dir = std::env::temp_dir().join("ff_bridge_five_printers_test");
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+        let src = tmp_dir.join("Scanner+Case.3mf");
+        build_bambu_multiplate_fixture(&src);
+
+        // 1. Creator 5 Pro
+        let res_c5p = container
+            .convert_service
+            .convert_file(
+                &src,
+                &ConversionOptions {
+                    target_printer_id: "creator5_pro".into(),
+                    output_dir: Some(tmp_dir.to_string_lossy().to_string()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(res_c5p.output_file_name, "Scanner+Case_CREATOR5PRO.3mf");
+        assert_eq!(res_c5p.filament_count_final, 4);
+        let c5p_entries = ZipThreeMfArchiveStore
+            .read_archive(Path::new(&res_c5p.output_path))
+            .unwrap();
+        let c5p_cfg: Map<String, Value> =
+            serde_json::from_slice(c5p_entries.get("Metadata/project_settings.config").unwrap())
+                .unwrap();
+        assert_eq!(
+            c5p_cfg.get("printer_model").and_then(Value::as_str),
+            Some("Flashforge Creator 5 Pro")
+        );
+        assert_eq!(
+            c5p_cfg.get("nozzle_diameter").and_then(Value::as_array).map(|a| a.len()),
+            Some(4)
+        );
+
+        // 2. AD5X (IFS 1 extrusor + 4 slots + cama 220x220 origen 0..220)
+        let res_ad5x = container
+            .convert_service
+            .convert_file(
+                &src,
+                &ConversionOptions {
+                    target_printer_id: "ad5x".into(),
+                    output_dir: Some(tmp_dir.to_string_lossy().to_string()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(res_ad5x.output_file_name, "Scanner+Case_AD5X.3mf");
+        assert_eq!(res_ad5x.filament_count_final, 4);
+        assert!(res_ad5x.recentered);
+        let ad5x_entries = ZipThreeMfArchiveStore
+            .read_archive(Path::new(&res_ad5x.output_path))
+            .unwrap();
+        let ad5x_cfg: Map<String, Value> =
+            serde_json::from_slice(ad5x_entries.get("Metadata/project_settings.config").unwrap())
+                .unwrap();
+        assert_eq!(
+            ad5x_cfg.get("printer_model").and_then(Value::as_str),
+            Some("Flashforge AD5X")
+        );
+        assert_eq!(
+            ad5x_cfg.get("single_extruder_multi_material").and_then(Value::as_str),
+            Some("1")
+        );
+        assert_eq!(
+            ad5x_cfg.get("nozzle_diameter").and_then(Value::as_array).map(|a| a.len()),
+            Some(1)
+        );
+        assert_eq!(
+            ad5x_cfg.get("filament_colour").and_then(Value::as_array).map(|a| a.len()),
+            Some(4)
+        );
+        let ad5x_model =
+            QuickXmlPlateExtractor::parse_3dmodel(ad5x_entries.get("3D/3dmodel.model").unwrap())
+                .unwrap();
+        let ad5x_p1 = ad5x_model.build_items.iter().find(|i| i.object_id == "3").unwrap();
+        assert!((ad5x_p1.transform.m[9] - 110.0).abs() < 1.0);
+
+        // 3. Adventurer 5M (1 extrusor, conserva los 2 colores originales, cama 220x220 origen -110..110)
+        let res_ad5m = container
+            .convert_service
+            .convert_file(
+                &src,
+                &ConversionOptions {
+                    target_printer_id: "ad5m".into(),
+                    output_dir: Some(tmp_dir.to_string_lossy().to_string()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(res_ad5m.output_file_name, "Scanner+Case_AD5M.3mf");
+        assert_eq!(res_ad5m.filament_count_final, 2);
+        assert!(res_ad5m
+            .warnings
+            .iter()
+            .any(|w| w.code == "SINGLE_EXTRUDER_MULTICOLOR"));
+        let ad5m_entries = ZipThreeMfArchiveStore
+            .read_archive(Path::new(&res_ad5m.output_path))
+            .unwrap();
+        let ad5m_cfg: Map<String, Value> =
+            serde_json::from_slice(ad5m_entries.get("Metadata/project_settings.config").unwrap())
+                .unwrap();
+        assert_eq!(
+            ad5m_cfg.get("printer_model").and_then(Value::as_str),
+            Some("Flashforge Adventurer 5M")
+        );
+        assert_eq!(
+            ad5m_cfg.get("single_extruder_multi_material").and_then(Value::as_str),
+            Some("0")
+        );
+        assert_eq!(
+            ad5m_cfg.get("filament_colour").and_then(Value::as_array).map(|a| a.len()),
+            Some(2)
+        );
+        let ad5m_model =
+            QuickXmlPlateExtractor::parse_3dmodel(ad5m_entries.get("3D/3dmodel.model").unwrap())
+                .unwrap();
+        let ad5m_p1 = ad5m_model.build_items.iter().find(|i| i.object_id == "3").unwrap();
+        assert!(ad5m_p1.transform.m[9].abs() < 1.0);
+        assert!(ad5m_p1.transform.m[10].abs() < 1.0);
+
+        // 4. Adventurer 5M Pro
+        let res_ad5mp = container
+            .convert_service
+            .convert_file(
+                &src,
+                &ConversionOptions {
+                    target_printer_id: "ad5m_pro".into(),
+                    output_dir: Some(tmp_dir.to_string_lossy().to_string()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(res_ad5mp.output_file_name, "Scanner+Case_AD5MPRO.3mf");
+        assert_eq!(res_ad5mp.filament_count_final, 2);
+        let ad5mp_entries = ZipThreeMfArchiveStore
+            .read_archive(Path::new(&res_ad5mp.output_path))
+            .unwrap();
+        let ad5mp_cfg: Map<String, Value> =
+            serde_json::from_slice(ad5mp_entries.get("Metadata/project_settings.config").unwrap())
+                .unwrap();
+        assert_eq!(
+            ad5mp_cfg.get("printer_model").and_then(Value::as_str),
+            Some("Flashforge Adventurer 5M Pro")
+        );
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+}
