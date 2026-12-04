@@ -101,7 +101,7 @@ Flashforge Bridge admite agregar idiomas de dos formas:
 El repositorio incluye workflows de GitHub Actions en `.github/workflows/`:
 
 - `ci.yml`: verifica la compilacion del frontend, paridad de archivos de idioma y `cargo test` en Ubuntu, macOS y Windows.
-- `release.yml`: compila los instaladores nativos (`.dmg` para Apple Silicon e Intel, `.exe`/`.msi` para Windows x64 y `.AppImage`/`.deb` para Linux x64) en un borrador de GitHub Release al publicar un tag de version:
+- `release.yml`: compila los instaladores nativos (un unico `.dmg` universal para macOS Apple Silicon e Intel, `.exe`/`.msi` para Windows x64 y `.AppImage`/`.deb`/`.rpm` para Linux x64) en un borrador de GitHub Release al publicar un tag de version:
 
 ```bash
 git tag v0.1.0
