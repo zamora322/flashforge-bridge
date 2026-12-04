@@ -17,6 +17,34 @@ Aplicacion de escritorio desarrollada con **Rust + Tauri v2 + React + TypeScript
 - **Flujo individual y por lotes**: arrastrar y soltar uno o varios `.3mf`, generacion de salida `Nombre_CREATOR5.3mf` y acciones directas para mostrar en la carpeta del sistema o abrir en el slicer instalado (macOS, Windows y Linux).
 - **Interfaz multi-idioma**: detecta automaticamente el idioma del sistema (con respaldo en ingles), incluye selector de idioma en la barra superior y permite importar archivos `.json` de idioma en tiempo real.
 
+## Instalacion
+
+Descarga el instalador mas reciente para tu sistema operativo desde [GitHub Releases](https://github.com/zamora322/flashforge-bridge/releases/latest).
+
+### macOS (Aviso de Gatekeeper)
+
+Al ser una aplicacion gratuita y de codigo abierto (sin firma de pago de Apple Developer), macOS mostrara el aviso **"Apple could not verify Flashforge Bridge.app"** la primera vez que la abras. Solo necesitas autorizarla una vez con cualquiera de estas dos opciones:
+
+1. **Ajustes del Sistema**: haz clic en **Done** (no en *Move to Trash*), abre **Ajustes del Sistema > Privacidad y seguridad**, baja hasta **Seguridad** y haz clic en **Abrir de todos modos** (*Open Anyway*).
+2. **Terminal (despues de mover la app a Aplicaciones)**:
+   ```bash
+   xattr -cr "/Applications/Flashforge Bridge.app"
+   ```
+
+### Windows (Aviso de SmartScreen)
+
+Si Windows Defender SmartScreen muestra **"Windows protegio tu PC"**, haz clic en **Mas informacion** y luego en **Ejecutar de todas formas**.
+
+### Linux
+
+Ejecuta el archivo AppImage directamente o instala el paquete `.deb`:
+
+```bash
+chmod +x Flashforge*.AppImage
+# o
+sudo dpkg -i Flashforge*.deb
+```
+
 ## Como agregar un nuevo idioma (Traducciones)
 
 Flashforge Bridge admite agregar idiomas de dos formas:

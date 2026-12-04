@@ -17,6 +17,34 @@ Desktop application built with **Rust + Tauri v2 + React + TypeScript + Three.js
 - **Single and batch workflow**: drag-and-drop one or multiple `.3mf` files, export `Name_CREATOR5.3mf`, and open directly in your system file manager or installed slicer (macOS, Windows, and Linux).
 - **Multi-language UI**: auto-detects the OS language (falling back to English), includes an interactive language selector in the header, and supports importing custom `.json` language files at runtime.
 
+## Installation
+
+Download the latest installer for your operating system from [GitHub Releases](https://github.com/zamora322/flashforge-bridge/releases/latest).
+
+### macOS (Gatekeeper Notice)
+
+Because Flashforge Bridge is free and open source (not notarized with a paid Apple Developer certificate), macOS will show an **"Apple could not verify Flashforge Bridge.app"** warning on first launch. You only need to allow it once using either method:
+
+1. **System Settings**: click **Done** (not *Move to Trash*), open **System Settings > Privacy & Security**, scroll down to **Security**, and click **Open Anyway**.
+2. **Terminal (after dragging the app to Applications)**:
+   ```bash
+   xattr -cr "/Applications/Flashforge Bridge.app"
+   ```
+
+### Windows (SmartScreen Notice)
+
+If Windows Defender SmartScreen displays **"Windows protected your PC"**, click **More info** and then **Run anyway**.
+
+### Linux
+
+Run the AppImage directly or install the `.deb` package:
+
+```bash
+chmod +x Flashforge*.AppImage
+# or
+sudo dpkg -i Flashforge*.deb
+```
+
 ## Adding a New Language (Translations)
 
 Flashforge Bridge supports adding new languages in two ways:
