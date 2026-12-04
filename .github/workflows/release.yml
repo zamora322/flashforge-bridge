@@ -10,7 +10,34 @@ permissions:
   contents: write
 
 jobs:
+  create-release:
+    runs-on: ubuntu-22.04
+    outputs:
+      release_id: ${{ steps.create.outputs.release_id }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Create or reuse single draft release
+        id: create
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          TAG="v${VERSION}"
+          EXISTING_ID=$(gh api "repos/${{ github.repository }}/releases" --jq ".[] | select(.tag_name == \"${TAG}\") | .id" | head -n 1)
+          if [ -z "$EXISTING_ID" ]; then
+            gh release create "$TAG" \
+              --draft \
+              --target "${{ github.sha }}" \
+              --title "Flashforge Bridge ${TAG}" \
+              --notes "Cross-platform desktop installers for macOS (Apple Silicon and Intel), Windows (x64), and Linux (x64)."
+            EXISTING_ID=$(gh api "repos/${{ github.repository }}/releases" --jq ".[] | select(.tag_name == \"${TAG}\") | .id" | head -n 1)
+          fi
+          echo "release_id=${EXISTING_ID}" >> "$GITHUB_OUTPUT"
+
   publish-tauri:
+    needs: create-release
     strategy:
       fail-fast: false
       matrix:
@@ -66,6 +93,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
+          releaseId: ${{ needs.create-release.outputs.release_id }}
           tagName: v__VERSION__
           releaseName: "Flashforge Bridge v__VERSION__"
           releaseBody: "Cross-platform desktop installers for macOS (Apple Silicon and Intel), Windows (x64), and Linux (x64)."
