@@ -329,6 +329,7 @@ mod tests {
             filament_brand: FilamentBrand::Generic,
             recenter_if_different_bed: true,
             output_dir: Some(tmp_dir.to_string_lossy().to_string()),
+            ..Default::default()
         };
 
         let result = container.convert_service.convert_file(&src, &opts).unwrap();
@@ -1693,6 +1694,178 @@ mod tests {
             entries.get("3D/Objects/object_1.model"),
             out_entries.get("3D/Objects/object_1.model")
         );
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn test_convert_selected_plates_prunes_unused_objects_and_recenters() {
+        let container = AppContainer::build().unwrap();
+        let tmp_dir = std::env::temp_dir().join("ff_bridge_plate_filter_test");
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+        let src = tmp_dir.join("Scanner+Case.3mf");
+        build_bambu_multiplate_fixture(&src);
+
+        let opts = ConversionOptions {
+            target_printer_id: "creator5".into(),
+            selected_plate_ids: Some(vec![2]),
+            output_dir: Some(tmp_dir.to_string_lossy().to_string()),
+            ..Default::default()
+        };
+        let res = container.convert_service.convert_file(&src, &opts).unwrap();
+        assert_eq!(res.exported_plate_count, 1);
+        assert_eq!(res.output_paths.len(), 1);
+
+        let out_entries = ZipThreeMfArchiveStore
+            .read_archive(Path::new(&res.output_path))
+            .unwrap();
+
+        // Solo se conserva object_2.model (Placa 2) y se podan 1, 3 y 4
+        assert!(!out_entries.contains_key("3D/Objects/object_1.model"));
+        assert!(out_entries.contains_key("3D/Objects/object_2.model"));
+        assert!(!out_entries.contains_key("3D/Objects/object_3.model"));
+        assert!(!out_entries.contains_key("3D/Objects/object_4.model"));
+
+        let parsed_model =
+            QuickXmlPlateExtractor::parse_3dmodel(out_entries.get("3D/3dmodel.model").unwrap())
+                .unwrap();
+        assert_eq!(parsed_model.build_items.len(), 1);
+        let item = &parsed_model.build_items[0];
+        assert_eq!(item.object_id, "5");
+        // Centrada en la cama principal (128, 128) de Creator 5
+        assert!((item.transform.m[9] - 128.0).abs() < 0.05);
+        assert!((item.transform.m[10] - 128.0).abs() < 0.05);
+
+        let ms = QuickXmlPlateExtractor::parse_model_settings(
+            out_entries.get("Metadata/model_settings.config").unwrap(),
+        )
+        .unwrap();
+        assert_eq!(ms.plates.len(), 1);
+        assert_eq!(ms.plates[0].plater_id, 1);
+        assert!(ms.objects.contains_key("5"));
+        assert!(!ms.objects.contains_key("3"));
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn test_convert_split_by_plate_outputs_independent_3mfs() {
+        use crate::domain::models::PlateExportMode;
+
+        let container = AppContainer::build().unwrap();
+        let tmp_dir = std::env::temp_dir().join("ff_bridge_plate_split_test");
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+        let src = tmp_dir.join("Scanner+Case.3mf");
+        build_bambu_multiplate_fixture(&src);
+
+        let opts = ConversionOptions {
+            target_printer_id: "creator5".into(),
+            selected_plate_ids: Some(vec![1, 3]),
+            plate_export_mode: PlateExportMode::SplitByPlate,
+            output_dir: Some(tmp_dir.to_string_lossy().to_string()),
+            ..Default::default()
+        };
+        let res = container.convert_service.convert_file(&src, &opts).unwrap();
+        assert_eq!(res.exported_plate_count, 2);
+        assert_eq!(res.output_paths.len(), 2);
+        assert!(res.output_paths[0].ends_with("Scanner+Case_P1_CREATOR5.3mf"));
+        assert!(res.output_paths[1].ends_with("Scanner+Case_P3_CREATOR5.3mf"));
+
+        let p1_entries = ZipThreeMfArchiveStore
+            .read_archive(Path::new(&res.output_paths[0]))
+            .unwrap();
+        assert!(p1_entries.contains_key("3D/Objects/object_1.model"));
+        assert!(!p1_entries.contains_key("3D/Objects/object_2.model"));
+        assert!(!p1_entries.contains_key("3D/Objects/object_3.model"));
+
+        let p3_entries = ZipThreeMfArchiveStore
+            .read_archive(Path::new(&res.output_paths[1]))
+            .unwrap();
+        assert!(!p3_entries.contains_key("3D/Objects/object_1.model"));
+        assert!(p3_entries.contains_key("3D/Objects/object_3.model"));
+        assert!(p3_entries.contains_key("3D/Objects/object_4.model"));
+        let p3_model =
+            QuickXmlPlateExtractor::parse_3dmodel(p3_entries.get("3D/3dmodel.model").unwrap())
+                .unwrap();
+        assert_eq!(p3_model.build_items.len(), 2);
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn test_designer_overrides_applied_and_recorded_in_diffs() {
+        use crate::domain::models::DesignerOverrides;
+
+        let container = AppContainer::build().unwrap();
+        let tmp_dir = std::env::temp_dir().join("ff_bridge_overrides_test");
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+        let src = tmp_dir.join("Scanner+Case.3mf");
+        build_bambu_multiplate_fixture(&src);
+
+        let opts = ConversionOptions {
+            target_printer_id: "creator5".into(),
+            output_dir: Some(tmp_dir.to_string_lossy().to_string()),
+            designer_overrides: Some(DesignerOverrides {
+                layer_height: Some("0.12".to_string()),
+                wall_loops: Some("4".to_string()),
+                sparse_infill_density: Some("25".to_string()),
+                sparse_infill_pattern: Some("gyroid".to_string()),
+                enable_support: Some(false),
+                support_type: Some("normal(auto)".to_string()),
+                brim_type: Some("outer_only".to_string()),
+            }),
+            ..Default::default()
+        };
+        let res = container.convert_service.convert_file(&src, &opts).unwrap();
+        let out_entries = ZipThreeMfArchiveStore
+            .read_archive(Path::new(&res.output_path))
+            .unwrap();
+
+        let cfg: Map<String, Value> =
+            serde_json::from_slice(out_entries.get("Metadata/project_settings.config").unwrap())
+                .unwrap();
+        assert_eq!(cfg.get("layer_height").and_then(Value::as_str), Some("0.12"));
+        assert_eq!(cfg.get("wall_loops").and_then(Value::as_str), Some("4"));
+        assert_eq!(
+            cfg.get("sparse_infill_density").and_then(Value::as_str),
+            Some("25%")
+        );
+        assert_eq!(
+            cfg.get("sparse_infill_pattern").and_then(Value::as_str),
+            Some("gyroid")
+        );
+        assert_eq!(cfg.get("enable_support").and_then(Value::as_str), Some("0"));
+        assert_eq!(
+            cfg.get("support_type").and_then(Value::as_str),
+            Some("normal(auto)")
+        );
+        assert_eq!(
+            cfg.get("brim_type").and_then(Value::as_str),
+            Some("outer_only")
+        );
+
+        let proc_diffs = cfg
+            .get("different_settings_to_system")
+            .and_then(Value::as_array)
+            .and_then(|a| a.first())
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        for expected in [
+            "layer_height",
+            "wall_loops",
+            "sparse_infill_density",
+            "sparse_infill_pattern",
+            "enable_support",
+            "brim_type",
+        ] {
+            assert!(
+                proc_diffs.contains(expected),
+                "Missing {expected} in process_diffs: {proc_diffs}"
+            );
+        }
 
         let _ = std::fs::remove_dir_all(&tmp_dir);
     }

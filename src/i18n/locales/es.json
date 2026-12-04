@@ -45,7 +45,13 @@
     "indicator": "Placa {{current}} de {{total}}",
     "plateNumber": "Placa {{number}}",
     "pieceSingular": "1 pieza",
-    "piecePlural": "{{count}} piezas"
+    "piecePlural": "{{count}} piezas",
+    "selectedCount": "{{selected}} de {{total}} seleccionadas",
+    "selectAll": "Todas",
+    "onlyActive": "Solo esta",
+    "modeSingle": "1 archivo .3mf",
+    "modeSplit": "1 .3mf por placa",
+    "togglePlateAria": "Incluir placa {{number}} al exportar"
   },
   "inspector": {
     "previewBadge": "Vista previa",
@@ -56,6 +62,7 @@
     "convertButton": "Convertir para {{printer}}",
     "convertingButton": "Convirtiendo para {{printer}}...",
     "conversionDoneTitle": "Conversión lista: {{fileName}}",
+    "conversionDoneSplitTitle": "Conversión lista: {{count}} archivos generados",
     "conversionDoneSummary": "Perfil: {{profile}} · {{filaments}} filamentos · {{settings}} ajustes conservados",
     "recenteredTag": " · Re-centrado en cama",
     "showInFolder": "Mostrar en carpeta",
@@ -80,8 +87,19 @@
     "walls": "Paredes",
     "wallsValue": "{{count}} perímetros",
     "infill": "Relleno",
+    "infillDensityAria": "Densidad de relleno",
+    "infillPatternAria": "Patrón de relleno",
     "supports": "Soportes",
-    "supportsDisabled": "Desactivados"
+    "supportTypeAria": "Tipo de soporte",
+    "supportsDisabled": "Desactivados",
+    "brim": "Brim",
+    "resetButton": "Restaurar originales",
+    "brimOptions": {
+      "auto_brim": "Automático",
+      "no_brim": "Sin brim",
+      "outer_only": "Solo exterior",
+      "outer_and_inner": "Ext. e interior"
+    }
   },
   "bedTypes": {
     "textured_pei": "PEI Texturizada",

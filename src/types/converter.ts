@@ -2,6 +2,17 @@ export type BedType = "textured_pei" | "smooth_pei" | "cool_plate";
 export type FilamentBrand = "generic" | "flashforge";
 export type WarningLevel = "info" | "warning" | "error";
 export type CameraPreset = "perspective" | "top" | "front";
+export type PlateExportMode = "single_file" | "split_by_plate";
+
+export interface DesignerOverrides {
+  layerHeight?: string;
+  wallLoops?: string;
+  sparseInfillDensity?: string;
+  sparseInfillPattern?: string;
+  enableSupport?: boolean;
+  supportType?: string;
+  brimType?: string;
+}
 
 export interface ConversionOptions {
   targetPrinterId: string;
@@ -10,6 +21,9 @@ export interface ConversionOptions {
   filamentBrand: FilamentBrand;
   recenterIfDifferentBed: boolean;
   outputDir: string | null;
+  selectedPlateIds?: number[];
+  plateExportMode?: PlateExportMode;
+  designerOverrides?: DesignerOverrides;
 }
 
 export interface ConversionWarning {
@@ -99,6 +113,8 @@ export interface ConversionResult {
   sourcePath: string;
   outputPath: string;
   outputFileName: string;
+  outputPaths: string[];
+  exportedPlateCount: number;
   targetPrinterName: string;
   nozzleDiameter: string;
   appliedProcessProfile: string;
@@ -143,6 +159,9 @@ export interface QueueItem {
   filePath: string;
   status: QueueItemStatus;
   inspect: InspectResult;
+  selectedPlateIds: number[];
+  plateExportMode: PlateExportMode;
+  designerOverrides: DesignerOverrides;
   result?: ConversionResult;
   errorMessage?: string;
 }

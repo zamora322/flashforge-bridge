@@ -15,6 +15,8 @@ import type {
   BusyState,
   CameraPreset,
   ConversionOptions,
+  DesignerOverrides,
+  PlateExportMode,
   PlateMeshPayload,
   PrinterProfileInfo,
   QueueItem,
@@ -56,7 +58,13 @@ interface ConverterWorkspaceTemplateProps {
   onSelectQueueItem: (id: string) => void;
   onRemoveQueueItem: (id: string) => void;
   onSelectPlate: (plateId: number) => void;
+  onTogglePlateSelected: (plateId: number) => void;
+  onSelectAllPlates: () => void;
+  onSelectOnlyActivePlate: () => void;
+  onChangePlateExportMode: (mode: PlateExportMode) => void;
   onChangeOptions: (patch: Partial<ConversionOptions>) => void;
+  onChangeItemOverrides: (patch: Partial<DesignerOverrides>) => void;
+  onResetItemOverrides: () => void;
   onConvertCurrent: () => void;
   onConvertAll: () => void;
   onRevealInFileManager: (path: string) => void;
@@ -96,7 +104,13 @@ export const ConverterWorkspaceTemplate: React.FC<
   onSelectQueueItem,
   onRemoveQueueItem,
   onSelectPlate,
+  onTogglePlateSelected,
+  onSelectAllPlates,
+  onSelectOnlyActivePlate,
+  onChangePlateExportMode,
   onChangeOptions,
+  onChangeItemOverrides,
+  onResetItemOverrides,
   onConvertCurrent,
   onConvertAll,
   onRevealInFileManager,
@@ -251,6 +265,8 @@ export const ConverterWorkspaceTemplate: React.FC<
               catalog={catalog}
               options={options}
               onChangeOptions={onChangeOptions}
+              onChangeItemOverrides={onChangeItemOverrides}
+              onResetItemOverrides={onResetItemOverrides}
               onConvertCurrent={onConvertCurrent}
               onPickAnotherFile={onAddFiles}
               onRevealInFileManager={onRevealInFileManager}
@@ -262,7 +278,13 @@ export const ConverterWorkspaceTemplate: React.FC<
                 <PlateSelectorStrip
                   plates={selectedItem.inspect.plates}
                   activePlateId={activePlateId}
+                  selectedPlateIds={selectedItem.selectedPlateIds}
+                  plateExportMode={selectedItem.plateExportMode}
                   onSelectPlate={onSelectPlate}
+                  onTogglePlateSelected={onTogglePlateSelected}
+                  onSelectAllPlates={onSelectAllPlates}
+                  onSelectOnlyActivePlate={onSelectOnlyActivePlate}
+                  onChangePlateExportMode={onChangePlateExportMode}
                 />
               </div>
 

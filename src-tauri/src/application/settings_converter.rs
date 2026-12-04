@@ -340,11 +340,19 @@ impl<R: ProfileRepository> SettingsTransformer for Creator5SettingsTransformer<R
             .repo
             .get_machine_profile(&options.target_printer_id, &options.nozzle_diameter)?;
 
-        let layer_height = source_config
-            .get("layer_height")
-            .and_then(Self::value_as_string)
-            .and_then(|s| s.parse::<f64>().ok())
-            .unwrap_or(0.2);
+        let layer_height = options
+            .designer_overrides
+            .as_ref()
+            .and_then(|ov| ov.layer_height.as_deref())
+            .and_then(|s| s.trim().parse::<f64>().ok())
+            .filter(|&v| v > 0.0)
+            .unwrap_or_else(|| {
+                source_config
+                    .get("layer_height")
+                    .and_then(Self::value_as_string)
+                    .and_then(|s| s.parse::<f64>().ok())
+                    .unwrap_or(0.2)
+            });
 
         let process = self.repo.find_closest_process_profile(
             &options.target_printer_id,
@@ -474,6 +482,49 @@ impl<R: ProfileRepository> SettingsTransformer for Creator5SettingsTransformer<R
                 }
                 out.insert(key.to_string(), normalized);
                 preserved_count += 1;
+            }
+        }
+
+        // 2b. Aplicar sobreescrituras rapidas elegidas por el usuario antes de convertir
+        if let Some(ref ov) = options.designer_overrides {
+            let mut apply_str_override = |key: &str, raw_val: &str| {
+                let trimmed = raw_val.trim();
+                if trimmed.is_empty() {
+                    return;
+                }
+                let normalized = Self::normalize_process_value(key, Value::String(trimmed.to_string()));
+                out.insert(key.to_string(), normalized);
+                process_diffs.insert(key.to_string());
+            };
+
+            if let Some(ref lh) = ov.layer_height {
+                apply_str_override("layer_height", lh);
+            }
+            if let Some(ref wl) = ov.wall_loops {
+                apply_str_override("wall_loops", wl);
+            }
+            if let Some(ref density) = ov.sparse_infill_density {
+                let d = density.trim();
+                if !d.is_empty() {
+                    let formatted = if d.ends_with('%') {
+                        d.to_string()
+                    } else {
+                        format!("{d}%")
+                    };
+                    apply_str_override("sparse_infill_density", &formatted);
+                }
+            }
+            if let Some(ref pat) = ov.sparse_infill_pattern {
+                apply_str_override("sparse_infill_pattern", pat);
+            }
+            if let Some(enabled) = ov.enable_support {
+                apply_str_override("enable_support", if enabled { "1" } else { "0" });
+            }
+            if let Some(ref st) = ov.support_type {
+                apply_str_override("support_type", st);
+            }
+            if let Some(ref brim) = ov.brim_type {
+                apply_str_override("brim_type", brim);
             }
         }
 

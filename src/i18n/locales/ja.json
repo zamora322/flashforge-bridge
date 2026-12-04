@@ -45,7 +45,13 @@
     "indicator": "プレート {{current}} / {{total}}",
     "plateNumber": "プレート {{number}}",
     "pieceSingular": "1 パーツ",
-    "piecePlural": "{{count}} パーツ"
+    "piecePlural": "{{count}} パーツ",
+    "selectedCount": "{{selected}} / {{total}} 枚選択",
+    "selectAll": "すべて",
+    "onlyActive": "このプレートのみ",
+    "modeSingle": "1 つの .3mf",
+    "modeSplit": "プレートごとに分割",
+    "togglePlateAria": "プレート {{number}} を書き出しに含める"
   },
   "inspector": {
     "previewBadge": "プレビュー",
@@ -56,6 +62,7 @@
     "convertButton": "{{printer}} 用に変換",
     "convertingButton": "{{printer}} 用に変換中...",
     "conversionDoneTitle": "変換完了: {{fileName}}",
+    "conversionDoneSplitTitle": "変換完了: {{count}} 個のファイルを作成",
     "conversionDoneSummary": "プロファイル: {{profile}} · フィラメント {{filaments}} 種 · {{settings}} 個の設定を保持",
     "recenteredTag": " · ベッド中央を再配置",
     "showInFolder": "フォルダで表示",
@@ -80,8 +87,19 @@
     "walls": "ウォール",
     "wallsValue": "{{count}} 周",
     "infill": "インフィル",
+    "infillDensityAria": "インフィル密度",
+    "infillPatternAria": "インフィルパターン",
     "supports": "サポート",
-    "supportsDisabled": "無効"
+    "supportTypeAria": "サポートタイプ",
+    "supportsDisabled": "無効",
+    "brim": "ブリム",
+    "resetButton": "元の設定に戻す",
+    "brimOptions": {
+      "auto_brim": "自動",
+      "no_brim": "ブリムなし",
+      "outer_only": "外側のみ",
+      "outer_and_inner": "外側と内側"
+    }
   },
   "bedTypes": {
     "textured_pei": "テクスチャ PEI",

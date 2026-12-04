@@ -45,7 +45,13 @@
     "indicator": "Plate {{current}} of {{total}}",
     "plateNumber": "Plate {{number}}",
     "pieceSingular": "1 part",
-    "piecePlural": "{{count}} parts"
+    "piecePlural": "{{count}} parts",
+    "selectedCount": "{{selected}} of {{total}} selected",
+    "selectAll": "All",
+    "onlyActive": "This only",
+    "modeSingle": "Single .3mf",
+    "modeSplit": "1 .3mf per plate",
+    "togglePlateAria": "Include plate {{number}} in export"
   },
   "inspector": {
     "previewBadge": "Preview",
@@ -56,6 +62,7 @@
     "convertButton": "Convert for {{printer}}",
     "convertingButton": "Converting for {{printer}}...",
     "conversionDoneTitle": "Conversion ready: {{fileName}}",
+    "conversionDoneSplitTitle": "Conversion ready: {{count}} files created",
     "conversionDoneSummary": "Profile: {{profile}} · {{filaments}} filaments · {{settings}} settings preserved",
     "recenteredTag": " · Bed recentered",
     "showInFolder": "Show in folder",
@@ -80,8 +87,19 @@
     "walls": "Walls",
     "wallsValue": "{{count}} perimeters",
     "infill": "Infill",
+    "infillDensityAria": "Infill density",
+    "infillPatternAria": "Infill pattern",
     "supports": "Supports",
-    "supportsDisabled": "Disabled"
+    "supportTypeAria": "Support type",
+    "supportsDisabled": "Disabled",
+    "brim": "Brim",
+    "resetButton": "Restore defaults",
+    "brimOptions": {
+      "auto_brim": "Auto",
+      "no_brim": "No brim",
+      "outer_only": "Outer brim only",
+      "outer_and_inner": "Outer & inner"
+    }
   },
   "bedTypes": {
     "textured_pei": "Textured PEI",

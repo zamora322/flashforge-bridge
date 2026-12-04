@@ -4,6 +4,7 @@ import {
   ExternalLink,
   FolderSearch,
   Play,
+  RotateCcw,
   Upload,
 } from "lucide-react";
 import { useI18n } from "../../i18n/I18nContext";
@@ -19,6 +20,7 @@ import { WarningBanner } from "../molecules/WarningBanner";
 import type {
   BedType,
   ConversionOptions,
+  DesignerOverrides,
   FilamentBrand,
   PlateInfo,
   PrinterProfileInfo,
@@ -31,6 +33,8 @@ interface InspectorPanelProps {
   catalog: PrinterProfileInfo | null;
   options: ConversionOptions;
   onChangeOptions: (patch: Partial<ConversionOptions>) => void;
+  onChangeItemOverrides: (patch: Partial<DesignerOverrides>) => void;
+  onResetItemOverrides: () => void;
   onConvertCurrent: () => void;
   onPickAnotherFile: () => void;
   onRevealInFileManager: (path: string) => void;
@@ -43,6 +47,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   catalog,
   options,
   onChangeOptions,
+  onChangeItemOverrides,
+  onResetItemOverrides,
   onConvertCurrent,
   onPickAnotherFile,
   onRevealInFileManager,
@@ -180,9 +186,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         <div className="rounded-xl border border-[#34d399]/35 bg-[#34d399]/10 p-3">
           <div className="flex items-center gap-2 text-xs font-semibold text-[#34d399]">
             <CheckCircle2 className="h-4 w-4 shrink-0" />
-            {t("inspector.conversionDoneTitle", {
-              fileName: result.outputFileName,
-            })}
+            {result.outputPaths.length > 1
+              ? t("inspector.conversionDoneSplitTitle", {
+                  count: result.outputPaths.length,
+                })
+              : t("inspector.conversionDoneTitle", {
+                  fileName: result.outputFileName,
+                })}
           </div>
           <p className="mt-1 text-[11px] text-[#c7efe0]">
             {t("inspector.conversionDoneSummary", {
@@ -192,6 +202,21 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             })}
             {result.recentered ? t("inspector.recenteredTag") : ""}
           </p>
+          {result.outputPaths.length > 1 && (
+            <div className="mt-1.5 flex flex-wrap gap-1">
+              {result.outputPaths.map((p) => {
+                const name = p.split(/[/\\]/).pop() ?? p;
+                return (
+                  <span
+                    key={p}
+                    className="rounded bg-[#0b0c10]/60 px-1.5 py-0.5 text-[10px] text-[#a7f3d0]"
+                  >
+                    {name}
+                  </span>
+                );
+              })}
+            </div>
+          )}
           <div className="mt-2.5 flex gap-2">
             <Button
               variant="secondary"
@@ -311,10 +336,28 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       </div>
 
       <div>
-        <div className="mb-2 text-xs font-semibold text-[#f1f5f9]">
-          {t("inspector.designerSettingsHeading")}
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-[#f1f5f9]">
+            {t("inspector.designerSettingsHeading")}
+          </span>
+          {Object.values(item.designerOverrides).some(
+            (v) => v !== undefined
+          ) && (
+            <button
+              type="button"
+              onClick={onResetItemOverrides}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-[#38bdf8] transition-colors hover:bg-[#171a22]"
+            >
+              <RotateCcw className="h-3 w-3" />
+              {t("designerSummary.resetButton")}
+            </button>
+          )}
         </div>
-        <DesignerSummaryGrid summary={inspect.designerSettings} />
+        <DesignerSummaryGrid
+          summary={inspect.designerSettings}
+          overrides={item.designerOverrides}
+          onChangeOverrides={onChangeItemOverrides}
+        />
       </div>
 
       {inspect.warnings.length > 0 && (

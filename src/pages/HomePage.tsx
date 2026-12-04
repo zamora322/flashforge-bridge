@@ -13,12 +13,30 @@ import type {
   BusyState,
   CameraPreset,
   ConversionOptions,
+  DesignerOverrides,
   InspectResult,
+  PlateExportMode,
   PlateMeshPayload,
   PrinterProfileInfo,
   QueueItem,
   UpdateState,
 } from "../types/converter";
+
+function buildItemConversionOptions(
+  baseOptions: ConversionOptions,
+  item: QueueItem
+): ConversionOptions {
+  const hasOverrides = Object.values(item.designerOverrides).some(
+    (v) => v !== undefined
+  );
+  return {
+    ...baseOptions,
+    selectedPlateIds:
+      item.selectedPlateIds.length > 0 ? item.selectedPlateIds : undefined,
+    plateExportMode: item.plateExportMode,
+    designerOverrides: hasOverrides ? item.designerOverrides : undefined,
+  };
+}
 
 const STORAGE_PRINTER_KEY = "ffbridge_printer_id";
 
@@ -245,11 +263,17 @@ export const HomePage: React.FC = () => {
         setItems((prev) => {
           const map = new Map(prev.map((it) => [it.filePath, it]));
           for (const res of inspected) {
+            const existing = map.get(res.filePath);
             map.set(res.filePath, {
               id: res.filePath,
               filePath: res.filePath,
               status: "pending",
               inspect: res,
+              selectedPlateIds:
+                existing?.selectedPlateIds ??
+                res.plates.map((p) => p.plateId),
+              plateExportMode: existing?.plateExportMode ?? "single_file",
+              designerOverrides: existing?.designerOverrides ?? {},
             });
           }
           return Array.from(map.values());
@@ -467,7 +491,10 @@ export const HomePage: React.FC = () => {
     );
 
     try {
-      const res = await tauriClient.convertFile(selectedItem.filePath, options);
+      const res = await tauriClient.convertFile(
+        selectedItem.filePath,
+        buildItemConversionOptions(options, selectedItem)
+      );
       setItems((prev) =>
         prev.map((it) =>
           it.id === targetId ? { ...it, status: "done", result: res } : it
@@ -512,7 +539,10 @@ export const HomePage: React.FC = () => {
           total: items.length,
         });
         try {
-          const res = await tauriClient.convertFile(item.filePath, options);
+          const res = await tauriClient.convertFile(
+            item.filePath,
+            buildItemConversionOptions(options, item)
+          );
           setItems((prev) =>
             prev.map((it) =>
               it.id === item.id ? { ...it, status: "done", result: res } : it
@@ -533,6 +563,109 @@ export const HomePage: React.FC = () => {
       setBusyState(null);
       setIsBatchConverting(false);
     }
+  };
+
+  const handleTogglePlateSelected = (plateId: number) => {
+    if (!selectedItem) return;
+    const targetId = selectedItem.id;
+    setItems((prev) =>
+      prev.map((it) => {
+        if (it.id !== targetId) return it;
+        const exists = it.selectedPlateIds.includes(plateId);
+        if (exists && it.selectedPlateIds.length <= 1) {
+          return it;
+        }
+        const nextIds = exists
+          ? it.selectedPlateIds.filter((id) => id !== plateId)
+          : [...it.selectedPlateIds, plateId];
+        return {
+          ...it,
+          status: "pending",
+          result: undefined,
+          selectedPlateIds: nextIds,
+        };
+      })
+    );
+  };
+
+  const handleSelectAllPlates = () => {
+    if (!selectedItem) return;
+    const targetId = selectedItem.id;
+    setItems((prev) =>
+      prev.map((it) =>
+        it.id === targetId
+          ? {
+              ...it,
+              status: "pending",
+              result: undefined,
+              selectedPlateIds: it.inspect.plates.map((p) => p.plateId),
+            }
+          : it
+      )
+    );
+  };
+
+  const handleSelectOnlyActivePlate = () => {
+    if (!selectedItem) return;
+    const targetId = selectedItem.id;
+    setItems((prev) =>
+      prev.map((it) =>
+        it.id === targetId
+          ? {
+              ...it,
+              status: "pending",
+              result: undefined,
+              selectedPlateIds: [activePlateId],
+            }
+          : it
+      )
+    );
+  };
+
+  const handleChangePlateExportMode = (mode: PlateExportMode) => {
+    if (!selectedItem) return;
+    const targetId = selectedItem.id;
+    setItems((prev) =>
+      prev.map((it) =>
+        it.id === targetId
+          ? { ...it, status: "pending", result: undefined, plateExportMode: mode }
+          : it
+      )
+    );
+  };
+
+  const handleChangeItemOverrides = (patch: Partial<DesignerOverrides>) => {
+    if (!selectedItem) return;
+    const targetId = selectedItem.id;
+    setItems((prev) =>
+      prev.map((it) => {
+        if (it.id !== targetId) return it;
+        const merged = { ...it.designerOverrides, ...patch };
+        return {
+          ...it,
+          status: "pending",
+          result: undefined,
+          designerOverrides: merged,
+        };
+      })
+    );
+  };
+
+  const handleResetItemOverrides = () => {
+    if (!selectedItem) return;
+    const targetId = selectedItem.id;
+    setItems((prev) =>
+      prev.map((it) =>
+        it.id === targetId
+          ? {
+              ...it,
+              status: "pending",
+              result: undefined,
+              designerOverrides: {},
+            }
+          : it
+      )
+    );
   };
 
   const handleSelectQueueItem = (id: string) => {
@@ -589,7 +722,13 @@ export const HomePage: React.FC = () => {
       onSelectQueueItem={handleSelectQueueItem}
       onRemoveQueueItem={handleRemoveQueueItem}
       onSelectPlate={setActivePlateId}
+      onTogglePlateSelected={handleTogglePlateSelected}
+      onSelectAllPlates={handleSelectAllPlates}
+      onSelectOnlyActivePlate={handleSelectOnlyActivePlate}
+      onChangePlateExportMode={handleChangePlateExportMode}
       onChangeOptions={handleChangeOptions}
+      onChangeItemOverrides={handleChangeItemOverrides}
+      onResetItemOverrides={handleResetItemOverrides}
       onConvertCurrent={handleConvertCurrent}
       onConvertAll={handleConvertAll}
       onRevealInFileManager={(p) => void tauriClient.revealInFileManager(p)}

@@ -50,6 +50,35 @@ impl Default for FilamentBrand {
     }
 }
 
+/// Modo de exportacion de placas seleccionadas.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum PlateExportMode {
+    #[default]
+    SingleFile,
+    SplitByPlate,
+}
+
+/// Ajustes rapidos del disenador editables por el usuario antes de convertir.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DesignerOverrides {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer_height: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wall_loops: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sparse_infill_density: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sparse_infill_pattern: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enable_support: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub support_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brim_type: Option<String>,
+}
+
 /// Opciones configurables desde la interfaz para inspeccion y conversion.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -60,6 +89,12 @@ pub struct ConversionOptions {
     pub filament_brand: FilamentBrand,
     pub recenter_if_different_bed: bool,
     pub output_dir: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected_plate_ids: Option<Vec<usize>>,
+    #[serde(default)]
+    pub plate_export_mode: PlateExportMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub designer_overrides: Option<DesignerOverrides>,
 }
 
 impl Default for ConversionOptions {
@@ -71,6 +106,9 @@ impl Default for ConversionOptions {
             filament_brand: FilamentBrand::Generic,
             recenter_if_different_bed: true,
             output_dir: None,
+            selected_plate_ids: None,
+            plate_export_mode: PlateExportMode::SingleFile,
+            designer_overrides: None,
         }
     }
 }
@@ -264,6 +302,8 @@ pub struct ConversionResult {
     pub source_path: String,
     pub output_path: String,
     pub output_file_name: String,
+    pub output_paths: Vec<String>,
+    pub exported_plate_count: usize,
     pub target_printer_name: String,
     pub nozzle_diameter: String,
     pub applied_process_profile: String,
