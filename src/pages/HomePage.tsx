@@ -102,7 +102,7 @@ export const HomePage: React.FC = () => {
   const [autoRotate, setAutoRotate] = useState(false);
   const [updateState, setUpdateState] = useState<UpdateState>({ status: "idle" });
   const [aboutOpen, setAboutOpen] = useState(false);
-  const [appVersion, setAppVersion] = useState("0.3.0");
+  const [appVersion, setAppVersion] = useState("0.4.0");
 
   const meshCacheRef = useRef<Map<string, PlateMeshPayload>>(new Map());
   const optionsRef = useRef(options);
