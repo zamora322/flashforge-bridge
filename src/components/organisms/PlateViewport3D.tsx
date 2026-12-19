@@ -15,6 +15,7 @@ interface PlateViewport3DProps {
   autoRotate: boolean;
   simplifiedBadgeLabel?: string;
   simplifiedBadgeTooltip?: string;
+  filamentColorOverrides?: Record<number, string>;
 }
 
 function createPeiBedTexture(
@@ -167,6 +168,7 @@ export const PlateViewport3D: React.FC<PlateViewport3DProps> = ({
   autoRotate,
   simplifiedBadgeLabel,
   simplifiedBadgeTooltip,
+  filamentColorOverrides,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
@@ -193,6 +195,13 @@ export const PlateViewport3D: React.FC<PlateViewport3DProps> = ({
     materials: THREE.Material[];
     textures: THREE.Texture[];
   }>({ geometries: [], materials: [], textures: [] });
+  const partMaterialsRef = useRef<
+    Array<{
+      extruderIndex: number;
+      baseColorHex: string;
+      material: THREE.MeshStandardMaterial;
+    }>
+  >([]);
 
   cameraPresetRef.current = cameraPreset;
 
@@ -369,6 +378,7 @@ export const PlateViewport3D: React.FC<PlateViewport3DProps> = ({
       for (const m of disposablesRef.current.materials) m.dispose();
       for (const t of disposablesRef.current.textures) t.dispose();
       disposablesRef.current = { geometries: [], materials: [], textures: [] };
+    partMaterialsRef.current = [];
       scene.environment = null;
       envRT.dispose();
       roomEnv.dispose();
@@ -420,6 +430,7 @@ export const PlateViewport3D: React.FC<PlateViewport3DProps> = ({
     for (const m of disposablesRef.current.materials) m.dispose();
     for (const t of disposablesRef.current.textures) t.dispose();
     disposablesRef.current = { geometries: [], materials: [], textures: [] };
+    partMaterialsRef.current = [];
 
     if (!meshPayload || meshPayload.parts.length === 0) {
       const bedW = meshPayload?.bedSize[0] ?? 256;
@@ -455,8 +466,10 @@ export const PlateViewport3D: React.FC<PlateViewport3DProps> = ({
         geo.computeVertexNormals();
       }
 
+      const effectiveColorHex =
+        filamentColorOverrides?.[part.extruderIndex] ?? part.colorHex;
       const mat = new THREE.MeshStandardMaterial({
-        color: adjustFilamentColor(part.colorHex),
+        color: adjustFilamentColor(effectiveColorHex),
         roughness: 0.5,
         metalness: 0.04,
         side: THREE.DoubleSide,
@@ -469,6 +482,11 @@ export const PlateViewport3D: React.FC<PlateViewport3DProps> = ({
       group.add(mesh);
       bbox.expandByObject(mesh);
 
+      partMaterialsRef.current.push({
+        extruderIndex: part.extruderIndex,
+        baseColorHex: part.colorHex,
+        material: mat,
+      });
       disposablesRef.current.geometries.push(geo);
       disposablesRef.current.materials.push(mat);
     }
@@ -558,6 +576,16 @@ export const PlateViewport3D: React.FC<PlateViewport3DProps> = ({
       frameCamera(cameraPresetRef.current);
     }
   }, [meshPayload, frameCamera]);
+
+  // Actualizar colores de filamento en vivo sin reconstruir la malla ni mover la camara
+  useEffect(() => {
+    for (const entry of partMaterialsRef.current) {
+      const overrideHex = filamentColorOverrides?.[entry.extruderIndex];
+      entry.material.color.copy(
+        adjustFilamentColor(overrideHex ?? entry.baseColorHex)
+      );
+    }
+  }, [filamentColorOverrides, meshPayload]);
 
   // Actualizar presets de camara
   useEffect(() => {

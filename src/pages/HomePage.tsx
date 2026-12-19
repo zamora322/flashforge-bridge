@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type { Update } from "@tauri-apps/plugin-updater";
 import { useI18n } from "../i18n/I18nContext";
@@ -7,6 +8,7 @@ import { tauriClient } from "../services/tauriClient";
 import {
   checkForUpdate,
   installUpdate,
+  openExternalUrl,
   openReleasesPage,
 } from "../services/updaterClient";
 import type {
@@ -14,6 +16,8 @@ import type {
   CameraPreset,
   ConversionOptions,
   DesignerOverrides,
+  FilamentOverride,
+  FilamentOverridePayload,
   InspectResult,
   PlateExportMode,
   PlateMeshPayload,
@@ -29,12 +33,27 @@ function buildItemConversionOptions(
   const hasOverrides = Object.values(item.designerOverrides).some(
     (v) => v !== undefined
   );
+  const filamentOverrides: FilamentOverridePayload[] = [];
+  for (const [key, ov] of Object.entries(item.filamentOverrides)) {
+    const index = Number(key);
+    if (!Number.isInteger(index) || index < 1) continue;
+    if (ov.color !== undefined || ov.material !== undefined) {
+      filamentOverrides.push({
+        index,
+        ...(ov.color !== undefined ? { color: ov.color } : {}),
+        ...(ov.material !== undefined ? { material: ov.material } : {}),
+      });
+    }
+  }
+  filamentOverrides.sort((a, b) => a.index - b.index);
   return {
     ...baseOptions,
     selectedPlateIds:
       item.selectedPlateIds.length > 0 ? item.selectedPlateIds : undefined,
     plateExportMode: item.plateExportMode,
     designerOverrides: hasOverrides ? item.designerOverrides : undefined,
+    filamentOverrides:
+      filamentOverrides.length > 0 ? filamentOverrides : undefined,
   };
 }
 
@@ -82,6 +101,8 @@ export const HomePage: React.FC = () => {
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>("perspective");
   const [autoRotate, setAutoRotate] = useState(false);
   const [updateState, setUpdateState] = useState<UpdateState>({ status: "idle" });
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const [appVersion, setAppVersion] = useState("0.3.0");
 
   const meshCacheRef = useRef<Map<string, PlateMeshPayload>>(new Map());
   const optionsRef = useRef(options);
@@ -103,6 +124,12 @@ export const HomePage: React.FC = () => {
     },
     [catalog]
   );
+
+  useEffect(() => {
+    getVersion()
+      .then((ver) => setAppVersion(ver))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     tauriClient
@@ -274,6 +301,7 @@ export const HomePage: React.FC = () => {
                 res.plates.map((p) => p.plateId),
               plateExportMode: existing?.plateExportMode ?? "single_file",
               designerOverrides: existing?.designerOverrides ?? {},
+              filamentOverrides: existing?.filamentOverrides ?? {},
             });
           }
           return Array.from(map.values());
@@ -668,6 +696,61 @@ export const HomePage: React.FC = () => {
     );
   };
 
+  const handleChangeFilamentOverride = (
+    slotIndex: number,
+    patch: Partial<FilamentOverride>
+  ) => {
+    if (!selectedItem) return;
+    const targetId = selectedItem.id;
+    setItems((prev) =>
+      prev.map((it) => {
+        if (it.id !== targetId) return it;
+        const current = it.filamentOverrides[slotIndex] ?? {};
+        const merged: FilamentOverride = { ...current, ...patch };
+        const nextMap = { ...it.filamentOverrides };
+        if (merged.color === undefined && merged.material === undefined) {
+          delete nextMap[slotIndex];
+        } else {
+          nextMap[slotIndex] = merged;
+        }
+        return {
+          ...it,
+          status: "pending",
+          result: undefined,
+          filamentOverrides: nextMap,
+        };
+      })
+    );
+  };
+
+  const handleResetFilamentOverrides = () => {
+    if (!selectedItem) return;
+    const targetId = selectedItem.id;
+    setItems((prev) =>
+      prev.map((it) =>
+        it.id === targetId
+          ? {
+              ...it,
+              status: "pending",
+              result: undefined,
+              filamentOverrides: {},
+            }
+          : it
+      )
+    );
+  };
+
+  const activeFilamentColorOverrides = useMemo(() => {
+    const map: Record<number, string> = {};
+    if (!selectedItem) return map;
+    for (const [key, ov] of Object.entries(selectedItem.filamentOverrides)) {
+      if (ov.color) {
+        map[Number(key)] = ov.color;
+      }
+    }
+    return map;
+  }, [selectedItem]);
+
   const handleSelectQueueItem = (id: string) => {
     setSelectedId(id);
     const target = items.find((i) => i.id === id);
@@ -704,6 +787,8 @@ export const HomePage: React.FC = () => {
       cameraPreset={cameraPreset}
       autoRotate={autoRotate}
       updateState={updateState}
+      appVersion={appVersion}
+      aboutOpen={aboutOpen}
       onAddFiles={handleAddFiles}
       onPickOutputDir={handlePickOutputDir}
       onClearOutputDir={() => setOptions((prev) => ({ ...prev, outputDir: null }))}
@@ -719,6 +804,9 @@ export const HomePage: React.FC = () => {
         setUpdateState((prev) => ({ ...prev, dismissed: true }))
       }
       onOpenReleasesPage={() => void openReleasesPage()}
+      onOpenAbout={() => setAboutOpen(true)}
+      onCloseAbout={() => setAboutOpen(false)}
+      onOpenExternalUrl={(url) => void openExternalUrl(url)}
       onSelectQueueItem={handleSelectQueueItem}
       onRemoveQueueItem={handleRemoveQueueItem}
       onSelectPlate={setActivePlateId}
@@ -729,6 +817,9 @@ export const HomePage: React.FC = () => {
       onChangeOptions={handleChangeOptions}
       onChangeItemOverrides={handleChangeItemOverrides}
       onResetItemOverrides={handleResetItemOverrides}
+      onChangeFilamentOverride={handleChangeFilamentOverride}
+      onResetFilamentOverrides={handleResetFilamentOverrides}
+      filamentColorOverrides={activeFilamentColorOverrides}
       onConvertCurrent={handleConvertCurrent}
       onConvertAll={handleConvertAll}
       onRevealInFileManager={(p) => void tauriClient.revealInFileManager(p)}

@@ -23,7 +23,8 @@
     "changeOutput": "Cambiar",
     "resetOutputTooltip": "Usar misma carpeta del original",
     "addFiles": "Agregar .3mf",
-    "clearQueueTooltip": "Limpiar lista"
+    "clearQueueTooltip": "Limpiar lista",
+    "aboutButtonTooltip": "Acerca de Flashforge Bridge"
   },
   "dropzone": {
     "title": "Arrastra tus archivos .3mf aquí",
@@ -79,6 +80,12 @@
     "filamentChangeBadge": "Cambio de filamento activo",
     "singleExtruderBadge": "1 extrusor",
     "swapSlotTag": "Cambio",
+    "resetFilamentsButton": "Restablecer",
+    "changeColorAria": "Cambiar color del filamento #{{index}}",
+    "changeMaterialAria": "Cambiar material del filamento #{{index}}",
+    "customColorLabel": "Color hexadecimal personalizado",
+    "resetColorButton": "Restaurar color original",
+    "materialOverriddenHint": "Perfil y temp. {{material}}",
     "designerSettingsHeading": "Ajustes del diseñador conservados",
     "pickAnotherFile": "Elegir otro archivo .3mf"
   },
@@ -157,5 +164,20 @@
     "retry": "Reintentar",
     "openGithub": "Descargar en GitHub",
     "dismiss": "Cerrar"
+  },
+  "about": {
+    "title": "Flashforge Bridge",
+    "description": "Herramienta de escritorio 100% local para convertir proyectos .3mf de MakerWorld, Bambu Studio, Printables y OrcaSlicer hacia impresoras Flashforge conservando ajustes, velocidades y colores del proyecto.",
+    "supportedPrintersLabel": "Impresoras compatibles",
+    "authorLabel": "Autor",
+    "licenseLabel": "Licencia",
+    "linksHeading": "Enlaces",
+    "githubRepo": "Repositorio",
+    "reportIssue": "Reportar fallo",
+    "releases": "Releases",
+    "checkUpdates": "Buscar actualizaciones",
+    "checkingUpdates": "Buscando...",
+    "closeButton": "Cerrar",
+    "closeAria": "Cerrar ventana Acerca de"
   }
 }

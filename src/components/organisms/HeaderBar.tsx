@@ -1,5 +1,5 @@
 import React from "react";
-import { FolderOutput, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { FolderOutput, Info, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useI18n } from "../../i18n/I18nContext";
 import { AppLogo } from "../atoms/AppLogo";
 import { Button } from "../atoms/Button";
@@ -17,6 +17,7 @@ interface HeaderBarProps {
   onClearQueue: () => void;
   onImportLocale: () => void;
   onCheckUpdates: () => void;
+  onOpenAbout: () => void;
 }
 
 export const HeaderBar: React.FC<HeaderBarProps> = ({
@@ -30,6 +31,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onClearQueue,
   onImportLocale,
   onCheckUpdates,
+  onOpenAbout,
 }) => {
   const {
     locale,
@@ -74,6 +76,17 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           {hasAvailableUpdate && !checkingUpdates && (
             <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[#38bdf8] ring-2 ring-[#0b0c10]" />
           )}
+        </Button>
+
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={onOpenAbout}
+          title={t("header.aboutButtonTooltip")}
+          aria-label={t("header.aboutButtonTooltip")}
+          className="px-2"
+        >
+          <Info className="h-3.5 w-3.5" />
         </Button>
 
         <LanguageSelector

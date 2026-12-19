@@ -14,6 +14,17 @@ export interface DesignerOverrides {
   brimType?: string;
 }
 
+export interface FilamentOverride {
+  color?: string;
+  material?: string;
+}
+
+export interface FilamentOverridePayload {
+  index: number;
+  color?: string;
+  material?: string;
+}
+
 export interface ConversionOptions {
   targetPrinterId: string;
   nozzleDiameter: string;
@@ -24,6 +35,7 @@ export interface ConversionOptions {
   selectedPlateIds?: number[];
   plateExportMode?: PlateExportMode;
   designerOverrides?: DesignerOverrides;
+  filamentOverrides?: FilamentOverridePayload[];
 }
 
 export interface ConversionWarning {
@@ -145,6 +157,7 @@ export interface PrinterProfileSpec {
   supportsMultiColorHardware: boolean;
   plateSpacingMm: number;
   nozzles: string[];
+  supportedMaterials: string[];
 }
 
 export interface PrinterProfileInfo {
@@ -162,6 +175,7 @@ export interface QueueItem {
   selectedPlateIds: number[];
   plateExportMode: PlateExportMode;
   designerOverrides: DesignerOverrides;
+  filamentOverrides: Record<number, FilamentOverride>;
   result?: ConversionResult;
   errorMessage?: string;
 }

@@ -1,5 +1,6 @@
 import React, { Suspense } from "react";
 import { useI18n } from "../../i18n/I18nContext";
+import { AboutModal } from "../organisms/AboutModal";
 import { HeaderBar } from "../organisms/HeaderBar";
 import { FileQueuePanel } from "../organisms/FileQueuePanel";
 import { InspectorPanel } from "../organisms/InspectorPanel";
@@ -16,6 +17,7 @@ import type {
   CameraPreset,
   ConversionOptions,
   DesignerOverrides,
+  FilamentOverride,
   PlateExportMode,
   PlateMeshPayload,
   PrinterProfileInfo,
@@ -46,6 +48,8 @@ interface ConverterWorkspaceTemplateProps {
   cameraPreset: CameraPreset;
   autoRotate: boolean;
   updateState: UpdateState;
+  appVersion: string;
+  aboutOpen: boolean;
   onAddFiles: () => void;
   onPickOutputDir: () => void;
   onClearOutputDir: () => void;
@@ -55,6 +59,9 @@ interface ConverterWorkspaceTemplateProps {
   onInstallUpdate: () => void;
   onDismissUpdate: () => void;
   onOpenReleasesPage: () => void;
+  onOpenAbout: () => void;
+  onCloseAbout: () => void;
+  onOpenExternalUrl: (url: string) => void;
   onSelectQueueItem: (id: string) => void;
   onRemoveQueueItem: (id: string) => void;
   onSelectPlate: (plateId: number) => void;
@@ -65,6 +72,12 @@ interface ConverterWorkspaceTemplateProps {
   onChangeOptions: (patch: Partial<ConversionOptions>) => void;
   onChangeItemOverrides: (patch: Partial<DesignerOverrides>) => void;
   onResetItemOverrides: () => void;
+  onChangeFilamentOverride: (
+    slotIndex: number,
+    patch: Partial<FilamentOverride>
+  ) => void;
+  onResetFilamentOverrides: () => void;
+  filamentColorOverrides?: Record<number, string>;
   onConvertCurrent: () => void;
   onConvertAll: () => void;
   onRevealInFileManager: (path: string) => void;
@@ -92,6 +105,8 @@ export const ConverterWorkspaceTemplate: React.FC<
   cameraPreset,
   autoRotate,
   updateState,
+  appVersion,
+  aboutOpen,
   onAddFiles,
   onPickOutputDir,
   onClearOutputDir,
@@ -101,6 +116,9 @@ export const ConverterWorkspaceTemplate: React.FC<
   onInstallUpdate,
   onDismissUpdate,
   onOpenReleasesPage,
+  onOpenAbout,
+  onCloseAbout,
+  onOpenExternalUrl,
   onSelectQueueItem,
   onRemoveQueueItem,
   onSelectPlate,
@@ -111,6 +129,9 @@ export const ConverterWorkspaceTemplate: React.FC<
   onChangeOptions,
   onChangeItemOverrides,
   onResetItemOverrides,
+  onChangeFilamentOverride,
+  onResetFilamentOverrides,
+  filamentColorOverrides,
   onConvertCurrent,
   onConvertAll,
   onRevealInFileManager,
@@ -143,6 +164,7 @@ export const ConverterWorkspaceTemplate: React.FC<
         onClearQueue={onClearQueue}
         onImportLocale={onImportLocale}
         onCheckUpdates={onCheckUpdates}
+        onOpenAbout={onOpenAbout}
       />
 
       <UpdateBanner
@@ -267,6 +289,8 @@ export const ConverterWorkspaceTemplate: React.FC<
               onChangeOptions={onChangeOptions}
               onChangeItemOverrides={onChangeItemOverrides}
               onResetItemOverrides={onResetItemOverrides}
+              onChangeFilamentOverride={onChangeFilamentOverride}
+              onResetFilamentOverrides={onResetFilamentOverrides}
               onConvertCurrent={onConvertCurrent}
               onPickAnotherFile={onAddFiles}
               onRevealInFileManager={onRevealInFileManager}
@@ -309,6 +333,7 @@ export const ConverterWorkspaceTemplate: React.FC<
                   cameraPreset={cameraPreset}
                   autoRotate={autoRotate}
                   simplifiedBadgeLabel={t("viewport.optimizedPreview")}
+                  filamentColorOverrides={filamentColorOverrides}
                   simplifiedBadgeTooltip={
                     meshPayload
                       ? t("viewport.optimizedPreviewTooltip", {
@@ -362,6 +387,16 @@ export const ConverterWorkspaceTemplate: React.FC<
             : undefined
         }
         ariaLabel={t("viewport.loadingAria")}
+      />
+
+      <AboutModal
+        open={aboutOpen}
+        appVersion={appVersion}
+        printers={catalog?.printers ?? []}
+        checkingUpdates={updateState.status === "checking"}
+        onClose={onCloseAbout}
+        onCheckUpdates={onCheckUpdates}
+        onOpenExternalUrl={onOpenExternalUrl}
       />
     </div>
   );

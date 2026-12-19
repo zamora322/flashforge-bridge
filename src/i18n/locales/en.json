@@ -23,7 +23,8 @@
     "changeOutput": "Change",
     "resetOutputTooltip": "Use source file folder",
     "addFiles": "Add .3mf",
-    "clearQueueTooltip": "Clear list"
+    "clearQueueTooltip": "Clear list",
+    "aboutButtonTooltip": "About Flashforge Bridge"
   },
   "dropzone": {
     "title": "Drop your .3mf files here",
@@ -79,6 +80,12 @@
     "filamentChangeBadge": "Filament swap active",
     "singleExtruderBadge": "Single extruder",
     "swapSlotTag": "Swap",
+    "resetFilamentsButton": "Reset",
+    "changeColorAria": "Change color for filament #{{index}}",
+    "changeMaterialAria": "Change material for filament #{{index}}",
+    "customColorLabel": "Custom hex color",
+    "resetColorButton": "Restore original color",
+    "materialOverriddenHint": "{{material}} profile & temps",
     "designerSettingsHeading": "Preserved designer settings",
     "pickAnotherFile": "Choose another .3mf file"
   },
@@ -157,5 +164,20 @@
     "retry": "Retry",
     "openGithub": "Download on GitHub",
     "dismiss": "Dismiss"
+  },
+  "about": {
+    "title": "Flashforge Bridge",
+    "description": "Offline desktop tool to convert MakerWorld, Bambu Studio, Printables, and OrcaSlicer .3mf projects for Flashforge printers while preserving print settings, speeds, and multi-color configurations.",
+    "supportedPrintersLabel": "Supported printers",
+    "authorLabel": "Author",
+    "licenseLabel": "License",
+    "linksHeading": "Links",
+    "githubRepo": "Repository",
+    "reportIssue": "Issues",
+    "releases": "Releases",
+    "checkUpdates": "Check for updates",
+    "checkingUpdates": "Checking...",
+    "closeButton": "Close",
+    "closeAria": "Close About dialog"
   }
 }

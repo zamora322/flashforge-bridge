@@ -2,6 +2,9 @@ import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
+export const GITHUB_REPO_URL = "https://github.com/zamora322/flashforge-bridge";
+export const GITHUB_ISSUES_URL =
+  "https://github.com/zamora322/flashforge-bridge/issues";
 export const RELEASES_LATEST_URL =
   "https://github.com/zamora322/flashforge-bridge/releases/latest";
 
@@ -58,6 +61,10 @@ export async function installUpdate(
   });
 
   await relaunch();
+}
+
+export async function openExternalUrl(url: string): Promise<void> {
+  await openUrl(url);
 }
 
 export async function openReleasesPage(): Promise<void> {

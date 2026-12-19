@@ -22,6 +22,7 @@ import type {
   ConversionOptions,
   DesignerOverrides,
   FilamentBrand,
+  FilamentOverride,
   PlateInfo,
   PrinterProfileInfo,
   QueueItem,
@@ -35,6 +36,11 @@ interface InspectorPanelProps {
   onChangeOptions: (patch: Partial<ConversionOptions>) => void;
   onChangeItemOverrides: (patch: Partial<DesignerOverrides>) => void;
   onResetItemOverrides: () => void;
+  onChangeFilamentOverride: (
+    slotIndex: number,
+    patch: Partial<FilamentOverride>
+  ) => void;
+  onResetFilamentOverrides: () => void;
   onConvertCurrent: () => void;
   onPickAnotherFile: () => void;
   onRevealInFileManager: (path: string) => void;
@@ -49,6 +55,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onChangeOptions,
   onChangeItemOverrides,
   onResetItemOverrides,
+  onChangeFilamentOverride,
+  onResetFilamentOverrides,
   onConvertCurrent,
   onPickAnotherFile,
   onRevealInFileManager,
@@ -313,16 +321,30 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       </div>
 
       <div>
-        <div className="mb-2 flex items-center justify-between">
+        <div className="mb-2 flex items-center justify-between gap-2">
           <span className="text-xs font-semibold text-[#f1f5f9]">
             {t("inspector.colorsHeading", { count: inspect.filaments.length })}
           </span>
-          {supportsMultiColor && inspect.hasMultiColorOverflow && (
-            <Badge tone="accent">{t("inspector.filamentChangeBadge")}</Badge>
-          )}
-          {!supportsMultiColor && inspect.filaments.length > 1 && (
-            <Badge tone="warning">{t("inspector.singleExtruderBadge")}</Badge>
-          )}
+          <div className="flex items-center gap-1.5">
+            {Object.values(item.filamentOverrides).some(
+              (ov) => ov.color !== undefined || ov.material !== undefined
+            ) && (
+              <button
+                type="button"
+                onClick={onResetFilamentOverrides}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-[#38bdf8] transition-colors hover:bg-[#171a22]"
+              >
+                <RotateCcw className="h-3 w-3" />
+                {t("inspector.resetFilamentsButton")}
+              </button>
+            )}
+            {supportsMultiColor && inspect.hasMultiColorOverflow && (
+              <Badge tone="accent">{t("inspector.filamentChangeBadge")}</Badge>
+            )}
+            {!supportsMultiColor && inspect.filaments.length > 1 && (
+              <Badge tone="warning">{t("inspector.singleExtruderBadge")}</Badge>
+            )}
+          </div>
         </div>
         <div className="flex flex-col gap-1.5">
           {inspect.filaments.map((f) => (
@@ -330,6 +352,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               key={f.index}
               filament={f}
               isVirtualChangeSlot={supportsMultiColor && f.index > 4}
+              override={item.filamentOverrides[f.index]}
+              availableMaterials={printerSpec?.supportedMaterials}
+              onChangeColor={(hex) =>
+                onChangeFilamentOverride(f.index, { color: hex })
+              }
+              onChangeMaterial={(material) =>
+                onChangeFilamentOverride(f.index, { material })
+              }
             />
           ))}
         </div>

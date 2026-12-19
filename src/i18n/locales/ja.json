@@ -23,7 +23,8 @@
     "changeOutput": "変更",
     "resetOutputTooltip": "元ファイルと同じフォルダを使用",
     "addFiles": ".3mf を追加",
-    "clearQueueTooltip": "リストをクリア"
+    "clearQueueTooltip": "リストをクリア",
+    "aboutButtonTooltip": "Flashforge Bridge について"
   },
   "dropzone": {
     "title": "ここに .3mf ファイルをドラッグ＆ドロップ",
@@ -79,6 +80,12 @@
     "filamentChangeBadge": "フィラメント交換対応",
     "singleExtruderBadge": "シングルエクストルーダー",
     "swapSlotTag": "交換",
+    "resetFilamentsButton": "元に戻す",
+    "changeColorAria": "フィラメント #{{index}} の色を変更",
+    "changeMaterialAria": "フィラメント #{{index}} の素材を変更",
+    "customColorLabel": "カスタム16進カラー",
+    "resetColorButton": "元の色に戻す",
+    "materialOverriddenHint": "{{material}} 設定と温度",
     "designerSettingsHeading": "保持された作者の印刷設定",
     "pickAnotherFile": "別の .3mf ファイルを選択"
   },
@@ -157,5 +164,20 @@
     "retry": "再試行",
     "openGithub": "GitHub でダウンロード",
     "dismiss": "閉じる"
+  },
+  "about": {
+    "title": "Flashforge Bridge",
+    "description": "MakerWorld・Bambu Studio・Printables・OrcaSlicer の .3mf プロジェクトを、印刷設定・速度・マルチカラー構成を保持したまま Flashforge プリンター向けに変換する 100% ローカルのデスクトップアプリです。",
+    "supportedPrintersLabel": "対応プリンター",
+    "authorLabel": "作者",
+    "licenseLabel": "ライセンス",
+    "linksHeading": "リンク",
+    "githubRepo": "リポジトリ",
+    "reportIssue": "問題を報告",
+    "releases": "リリース",
+    "checkUpdates": "アップデートを確認",
+    "checkingUpdates": "確認中...",
+    "closeButton": "閉じる",
+    "closeAria": "バージョン情報を閉じる"
   }
 }
