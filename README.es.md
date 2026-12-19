@@ -4,6 +4,20 @@
 
 Aplicacion de escritorio desarrollada con **Rust + Tauri v2 + React + TypeScript + Three.js** para **macOS, Windows y Linux**, pensada para convertir archivos de proyecto `.3mf` descargados de MakerWorld, Bambu Studio, Printables u OrcaSlicer hacia **Flashforge Creator 5, Creator 5 Pro, AD5X, Adventurer 5M y Adventurer 5M Pro**, conservando los ajustes del autor y funcionando 100% de forma local.
 
+## Demo
+
+![Demostracion del flujo de conversion en Flashforge Bridge (velocidad 2x)](docs/images/demo.webp)
+
+## Capturas de pantalla
+
+### Pantalla de inicio y seleccion de impresora
+
+![Pantalla de inicio de Flashforge Bridge con selector de impresora y zona para arrastrar archivos 3MF](docs/images/home-screen.webp)
+
+### Visor 3D interactivo y mapeo multicolor
+
+![Visor 3D interactivo mostrando un modelo de 7 colores con cotas en milimetros y gestion de cambio de filamento](docs/images/preview-3d-multicolor.webp)
+
 ## Caracteristicas principales
 
 - **Perfiles oficiales embebidos**: incluye los perfiles de maquina, proceso y filamentos de **Creator 5**, **Creator 5 Pro**, **AD5X**, **Adventurer 5M** y **Adventurer 5M Pro** (boquillas `0.25`, `0.4`, `0.6` y `0.8 mm`) extraidos de Orca-Flashforge.
@@ -141,3 +155,7 @@ npm run tauri build
 ```bash
 python3 scripts/extract_profiles.py
 ```
+
+## Licencia
+
+Este proyecto esta licenciado bajo la Licencia Apache 2.0. Consulta el archivo [LICENSE](LICENSE) para mas detalles.
