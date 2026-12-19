@@ -79,6 +79,17 @@ pub struct DesignerOverrides {
     pub brim_type: Option<String>,
 }
 
+/// Sobreescritura de color o material para un slot de filamento (1-based).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FilamentOverride {
+    pub index: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub material: Option<String>,
+}
+
 /// Opciones configurables desde la interfaz para inspeccion y conversion.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -95,6 +106,8 @@ pub struct ConversionOptions {
     pub plate_export_mode: PlateExportMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub designer_overrides: Option<DesignerOverrides>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filament_overrides: Option<Vec<FilamentOverride>>,
 }
 
 impl Default for ConversionOptions {
@@ -109,6 +122,7 @@ impl Default for ConversionOptions {
             selected_plate_ids: None,
             plate_export_mode: PlateExportMode::SingleFile,
             designer_overrides: None,
+            filament_overrides: None,
         }
     }
 }
@@ -364,6 +378,7 @@ pub struct PrinterProfileSpec {
     pub supports_multi_color_hardware: bool,
     pub plate_spacing_mm: f64,
     pub nozzles: Vec<String>,
+    pub supported_materials: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

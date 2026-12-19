@@ -4,7 +4,8 @@ use serde_json::{Map, Value};
 
 use crate::domain::errors::ConverterError;
 use crate::domain::models::{
-    BedBounds, ConversionOptions, ConversionWarning, ResolvedFilamentProfile, WarningLevel,
+    BedBounds, ConversionOptions, ConversionWarning, FilamentOverride, ResolvedFilamentProfile,
+    WarningLevel,
 };
 use crate::domain::ports::{ProfileRepository, SettingsTransformer, TransformedSettings};
 
@@ -107,6 +108,113 @@ const DESIGNER_PROCESS_KEYS: &[&str] = &[
     "flush_into_objects",
     "flush_into_support",
 ];
+
+const DESIGNER_SPEED_KEYS: &[&str] = &[
+    "initial_layer_speed",
+    "initial_layer_infill_speed",
+    "initial_layer_travel_speed",
+    "outer_wall_speed",
+    "inner_wall_speed",
+    "small_perimeter_speed",
+    "sparse_infill_speed",
+    "internal_solid_infill_speed",
+    "top_surface_speed",
+    "gap_infill_speed",
+    "bridge_speed",
+    "internal_bridge_speed",
+    "enable_overhang_speed",
+    "overhang_speed_classic",
+    "overhang_1_4_speed",
+    "overhang_2_4_speed",
+    "overhang_3_4_speed",
+    "overhang_4_4_speed",
+    "support_speed",
+    "support_interface_speed",
+    "travel_speed",
+    "travel_speed_z",
+    "ironing_speed",
+    "slow_down_layers",
+    "slowdown_for_curled_perimeters",
+    "wipe_speed",
+];
+
+const DESIGNER_ACCELERATION_KEYS: &[&str] = &[
+    "default_acceleration",
+    "outer_wall_acceleration",
+    "inner_wall_acceleration",
+    "initial_layer_acceleration",
+    "top_surface_acceleration",
+    "bridge_acceleration",
+    "sparse_infill_acceleration",
+    "internal_solid_infill_acceleration",
+    "travel_acceleration",
+    "accel_to_decel_enable",
+    "accel_to_decel_factor",
+];
+
+const MOTION_CONTROL_KEYS: &[&str] = &[
+    "enable_overhang_speed",
+    "overhang_speed_classic",
+    "slow_down_layers",
+    "slowdown_for_curled_perimeters",
+    "accel_to_decel_enable",
+];
+
+#[derive(Debug, Clone, Copy)]
+struct MachineMotionLimits {
+    max_xy_speed: f64,
+    max_z_speed: f64,
+    max_print_accel: f64,
+    max_travel_accel: f64,
+}
+
+impl MachineMotionLimits {
+    fn first_positive_f64(machine: &Map<String, Value>, key: &str) -> Option<f64> {
+        let raw = match machine.get(key)? {
+            Value::Array(arr) => arr.first()?,
+            v => v,
+        };
+        let parsed = match raw {
+            Value::String(s) => s.trim().parse::<f64>().ok()?,
+            Value::Number(n) => n.as_f64()?,
+            _ => return None,
+        };
+        (parsed.is_finite() && parsed > 0.0).then_some(parsed)
+    }
+
+    fn from_machine(machine: &Map<String, Value>) -> Self {
+        let max_xy_speed = [
+            Self::first_positive_f64(machine, "machine_max_speed_x"),
+            Self::first_positive_f64(machine, "machine_max_speed_y"),
+        ]
+        .into_iter()
+        .flatten()
+        .reduce(f64::min)
+        .unwrap_or(600.0);
+
+        let max_z_speed = Self::first_positive_f64(machine, "machine_max_speed_z").unwrap_or(20.0);
+
+        let max_print_accel = [
+            Self::first_positive_f64(machine, "machine_max_acceleration_x"),
+            Self::first_positive_f64(machine, "machine_max_acceleration_y"),
+            Self::first_positive_f64(machine, "machine_max_acceleration_extruding"),
+        ]
+        .into_iter()
+        .flatten()
+        .reduce(f64::min)
+        .unwrap_or(20000.0);
+
+        let max_travel_accel =
+            Self::first_positive_f64(machine, "machine_max_acceleration_travel").unwrap_or(20000.0);
+
+        Self {
+            max_xy_speed,
+            max_z_speed,
+            max_print_accel,
+            max_travel_accel,
+        }
+    }
+}
 
 const DESIGNER_FILAMENT_TEMP_KEYS: &[&str] = &[
     "nozzle_temperature",
@@ -221,6 +329,78 @@ impl<R: ProfileRepository> Creator5SettingsTransformer<R> {
             return Value::String(mapped.to_string());
         }
         val
+    }
+
+    pub fn normalize_hex_color(raw: &str) -> Option<String> {
+        let trimmed = raw.trim();
+        let body = trimmed.strip_prefix('#').unwrap_or(trimmed);
+        if body.len() == 6 && body.chars().all(|c| c.is_ascii_hexdigit()) {
+            Some(format!("#{}", body.to_ascii_uppercase()))
+        } else {
+            None
+        }
+    }
+
+    fn extract_source_process_diffs(source_config: &Map<String, Value>) -> HashSet<String> {
+        source_config
+            .get("different_settings_to_system")
+            .and_then(Value::as_array)
+            .and_then(|arr| arr.first())
+            .and_then(Value::as_str)
+            .map(|s| {
+                s.split(';')
+                    .map(str::trim)
+                    .filter(|k| !k.is_empty())
+                    .map(ToString::to_string)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn format_numeric_setting(v: f64) -> String {
+        if (v - v.round()).abs() < 1e-9 {
+            format!("{}", v.round() as i64)
+        } else {
+            format!("{v:.4}")
+                .trim_end_matches('0')
+                .trim_end_matches('.')
+                .to_string()
+        }
+    }
+
+    fn clamp_motion_value(key: &str, val: Value, limits: &MachineMotionLimits) -> Value {
+        if MOTION_CONTROL_KEYS.contains(&key) {
+            return val;
+        }
+        let Some(raw) = Self::value_as_string(&val) else {
+            return val;
+        };
+        let trimmed = raw.trim();
+        if trimmed.ends_with('%') {
+            return val;
+        }
+        let Ok(num) = trimmed.parse::<f64>() else {
+            return val;
+        };
+        if !num.is_finite() {
+            return val;
+        }
+        if num <= 0.0 {
+            return Value::String("0".to_string());
+        }
+        let cap = if key == "travel_speed_z" {
+            limits.max_z_speed
+        } else if DESIGNER_SPEED_KEYS.contains(&key) {
+            limits.max_xy_speed
+        } else if key == "travel_acceleration" {
+            limits.max_travel_accel
+        } else if DESIGNER_ACCELERATION_KEYS.contains(&key) {
+            limits.max_print_accel
+        } else {
+            return val;
+        };
+        let clamped = num.min(cap);
+        Value::String(Self::format_numeric_setting(clamped))
     }
 
     fn has_g92_e0(gcode: &str) -> bool {
@@ -403,25 +583,57 @@ impl<R: ProfileRepository> SettingsTransformer for Creator5SettingsTransformer<R
             });
         }
 
+        let override_map: HashMap<usize, &FilamentOverride> = options
+            .filament_overrides
+            .as_deref()
+            .unwrap_or(&[])
+            .iter()
+            .map(|ov| (ov.index, ov))
+            .collect();
+
         let mut resolved_filaments: Vec<ResolvedFilamentProfile> = Vec::with_capacity(slot_count);
         let mut final_colors: Vec<String> = Vec::with_capacity(slot_count);
+        let mut material_overridden_slots: Vec<bool> = vec![false; slot_count];
 
         for idx in 0..slot_count {
-            let color = src_colors
+            let slot_index = idx + 1;
+            let slot_ov = override_map.get(&slot_index).copied();
+
+            let base_color = src_colors
                 .get(idx)
                 .filter(|c| !c.trim().is_empty())
                 .cloned()
                 .unwrap_or_else(|| "#FFFFFF".to_string());
-            let mat = src_types
+            let color = slot_ov
+                .and_then(|ov| ov.color.as_deref())
+                .and_then(Self::normalize_hex_color)
+                .unwrap_or(base_color);
+
+            let base_mat = src_types
                 .get(idx)
                 .cloned()
                 .or_else(|| src_types.last().cloned())
                 .unwrap_or_else(|| "PLA".to_string());
-            let src_prof = src_profiles
+            let base_src_prof = src_profiles
                 .get(idx)
                 .cloned()
                 .or_else(|| src_profiles.last().cloned())
                 .unwrap_or_default();
+
+            let (mat, src_prof) = if let Some(ov_mat) = slot_ov
+                .and_then(|ov| ov.material.as_deref())
+                .map(str::trim)
+                .filter(|m| !m.is_empty())
+            {
+                if !ov_mat.eq_ignore_ascii_case(base_mat.trim()) {
+                    material_overridden_slots[idx] = true;
+                    (ov_mat.to_string(), String::new())
+                } else {
+                    (base_mat, base_src_prof)
+                }
+            } else {
+                (base_mat, base_src_prof)
+            };
 
             let resolved = self.repo.resolve_filament_profile(
                 &options.target_printer_id,
@@ -481,6 +693,55 @@ impl<R: ProfileRepository> SettingsTransformer for Creator5SettingsTransformer<R
                     process_diffs.insert(key.to_string());
                 }
                 out.insert(key.to_string(), normalized);
+                preserved_count += 1;
+            }
+        }
+
+        // 2a. Preservar velocidades y aceleraciones del diseniador respetando los limites de hardware
+        let source_process_diffs = Self::extract_source_process_diffs(source_config);
+        let motion_limits = MachineMotionLimits::from_machine(&machine);
+
+        for (keys, is_accel) in [
+            (DESIGNER_SPEED_KEYS, false),
+            (DESIGNER_ACCELERATION_KEYS, true),
+        ] {
+            for &key in keys {
+                let Some(src_val) = source_config.get(key) else {
+                    continue;
+                };
+                let exists_in_target = process.settings.contains_key(key);
+                if !exists_in_target
+                    && !source_process_diffs.is_empty()
+                    && !source_process_diffs.contains(key)
+                {
+                    continue;
+                }
+                let Some(coerced) = Self::coerce_scalar_for_target(src_val, out.get(key)) else {
+                    continue;
+                };
+                if is_accel && !source_process_diffs.contains(key) {
+                    let src_is_zero = Self::value_as_string(&coerced)
+                        .map(|s| s.trim() == "0")
+                        .unwrap_or(false);
+                    let target_nonzero = process
+                        .settings
+                        .get(key)
+                        .and_then(Self::value_as_string)
+                        .map(|s| s.trim() != "0")
+                        .unwrap_or(false);
+                    if src_is_zero && target_nonzero {
+                        continue;
+                    }
+                }
+                let clamped = Self::clamp_motion_value(key, coerced, &motion_limits);
+                let base_val = process
+                    .settings
+                    .get(key)
+                    .map(|v| Self::normalize_process_value(key, v.clone()));
+                if base_val.as_ref() != Some(&clamped) {
+                    process_diffs.insert(key.to_string());
+                }
+                out.insert(key.to_string(), clamped);
                 preserved_count += 1;
             }
         }
@@ -551,6 +812,9 @@ impl<R: ProfileRepository> SettingsTransformer for Creator5SettingsTransformer<R
             }
             if let Some(Value::Array(target_arr)) = out.get_mut(tkey) {
                 for idx in 0..original_count.min(target_arr.len()) {
+                    if material_overridden_slots.get(idx).copied().unwrap_or(false) {
+                        continue;
+                    }
                     if let Some(src_temp) = src_vals.get(idx) {
                         if let Ok(num) = src_temp.trim().parse::<f64>() {
                             if num >= 0.0 && num <= 350.0 {

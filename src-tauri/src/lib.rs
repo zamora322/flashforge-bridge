@@ -1869,4 +1869,366 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&tmp_dir);
     }
+
+    #[test]
+    fn test_convert_preserves_designer_speeds_and_accelerations_across_all_printers() {
+        let container = AppContainer::build().unwrap();
+        let tmp_dir = std::env::temp_dir().join("ff_bridge_speeds_all_printers_test");
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+        let src = tmp_dir.join("SpeedTest_MakerWorld.3mf");
+
+        let mut entries = BTreeMap::new();
+        entries.insert(
+            "3D/3dmodel.model".to_string(),
+            br#"<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+  <metadata name="Application">BambuStudio-02.04.00.70</metadata>
+  <resources>
+    <object id="1" type="model">
+      <mesh>
+        <vertices>
+          <vertex x="0" y="0" z="0"/><vertex x="20" y="0" z="0"/>
+          <vertex x="0" y="20" z="0"/><vertex x="0" y="0" z="20"/>
+        </vertices>
+        <triangles>
+          <triangle v1="0" v2="2" v3="1"/><triangle v1="0" v2="1" v3="3"/>
+          <triangle v1="1" v2="2" v3="3"/><triangle v1="2" v2="0" v3="3"/>
+        </triangles>
+      </mesh>
+    </object>
+  </resources>
+  <build><item objectid="1" transform="1 0 0 0 1 0 0 0 1 128 128 0"/></build>
+</model>"#
+                .to_vec(),
+        );
+        entries.insert(
+            "Metadata/model_settings.config".to_string(),
+            br#"<?xml version="1.0" encoding="UTF-8"?>
+<config>
+  <object id="1"><metadata key="name" value="SpeedTest"/><metadata key="extruder" value="1"/></object>
+  <plate>
+    <metadata key="plater_id" value="1"/>
+    <model_instance><metadata key="object_id" value="1"/><metadata key="instance_id" value="0"/></model_instance>
+  </plate>
+</config>"#
+                .to_vec(),
+        );
+
+        let settings = json!({
+            "printable_area": ["0x0", "256x0", "256x256", "0x256"],
+            "filament_colour": ["#FF5500"],
+            "filament_type": ["PLA"],
+            "filament_settings_id": ["Bambu PLA Basic @BBL A1"],
+            "layer_height": "0.2",
+            "outer_wall_speed": ["80"],
+            "inner_wall_speed": ["150"],
+            "sparse_infill_speed": ["180"],
+            "internal_solid_infill_speed": ["140"],
+            "top_surface_speed": ["90"],
+            "initial_layer_speed": ["30"],
+            "initial_layer_infill_speed": ["60"],
+            "bridge_speed": ["35"],
+            "gap_infill_speed": ["120"],
+            "overhang_1_4_speed": ["55"],
+            "overhang_2_4_speed": ["35"],
+            "overhang_3_4_speed": ["20"],
+            "overhang_4_4_speed": ["10"],
+            "support_speed": ["110"],
+            "support_interface_speed": ["65"],
+            "ironing_speed": 60,
+            "small_perimeter_speed": ["50%"],
+            "travel_speed": ["750"],
+            "default_acceleration": ["25000"],
+            "outer_wall_acceleration": ["4000"],
+            "inner_wall_acceleration": ["0"],
+            "different_settings_to_system": [
+                "outer_wall_speed;inner_wall_speed;sparse_infill_speed;internal_solid_infill_speed;top_surface_speed;initial_layer_speed;initial_layer_infill_speed;bridge_speed;gap_infill_speed;overhang_1_4_speed;overhang_2_4_speed;overhang_3_4_speed;overhang_4_4_speed;support_speed;support_interface_speed;ironing_speed;small_perimeter_speed;travel_speed;default_acceleration;outer_wall_acceleration",
+                ""
+            ]
+        });
+        entries.insert(
+            "Metadata/project_settings.config".to_string(),
+            serde_json::to_vec_pretty(&settings).unwrap(),
+        );
+        ZipThreeMfArchiveStore.write_archive(&src, &entries).unwrap();
+
+        let cases = [
+            ("creator5", "25000", "10000"),
+            ("creator5_pro", "25000", "10000"),
+            ("ad5x", "20000", "5000"),
+            ("ad5m", "20000", "5000"),
+            ("ad5m_pro", "20000", "5000"),
+        ];
+
+        let expected_preserved = [
+            ("outer_wall_speed", "80"),
+            ("inner_wall_speed", "150"),
+            ("sparse_infill_speed", "180"),
+            ("internal_solid_infill_speed", "140"),
+            ("top_surface_speed", "90"),
+            ("initial_layer_speed", "30"),
+            ("initial_layer_infill_speed", "60"),
+            ("bridge_speed", "35"),
+            ("gap_infill_speed", "120"),
+            ("overhang_1_4_speed", "55"),
+            ("overhang_2_4_speed", "35"),
+            ("overhang_3_4_speed", "20"),
+            ("overhang_4_4_speed", "10"),
+            ("support_speed", "110"),
+            ("support_interface_speed", "65"),
+            ("ironing_speed", "60"),
+            ("small_perimeter_speed", "50%"),
+            ("travel_speed", "600"),
+            ("outer_wall_acceleration", "4000"),
+        ];
+
+        for (printer_id, expected_default_accel, expected_inner_wall_accel) in cases {
+            let opts = ConversionOptions {
+                target_printer_id: printer_id.to_string(),
+                nozzle_diameter: "0.4".to_string(),
+                output_dir: Some(tmp_dir.to_string_lossy().to_string()),
+                ..Default::default()
+            };
+            let res = container.convert_service.convert_file(&src, &opts).unwrap();
+            let out_entries = ZipThreeMfArchiveStore
+                .read_archive(Path::new(&res.output_path))
+                .unwrap();
+            let cfg: Map<String, Value> = serde_json::from_slice(
+                out_entries.get("Metadata/project_settings.config").unwrap(),
+            )
+            .unwrap();
+
+            let proc_diffs: std::collections::HashSet<&str> = cfg
+                .get("different_settings_to_system")
+                .and_then(Value::as_array)
+                .and_then(|a| a.first())
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .split(';')
+                .filter(|s| !s.is_empty())
+                .collect();
+
+            for (key, expected_val) in expected_preserved {
+                assert_eq!(
+                    cfg.get(key).and_then(Value::as_str),
+                    Some(expected_val),
+                    "[{printer_id}] {key} mismatch"
+                );
+                if key != "overhang_3_4_speed"
+                    && key != "overhang_4_4_speed"
+                    && !(key == "small_perimeter_speed"
+                        && matches!(printer_id, "ad5m" | "ad5m_pro"))
+                {
+                    assert!(
+                        proc_diffs.contains(key),
+                        "[{printer_id}] Missing {key} in different_settings_to_system[0]: {proc_diffs:?}"
+                    );
+                }
+            }
+
+            assert_eq!(
+                cfg.get("default_acceleration").and_then(Value::as_str),
+                Some(expected_default_accel),
+                "[{printer_id}] default_acceleration mismatch"
+            );
+            assert!(
+                proc_diffs.contains("default_acceleration"),
+                "[{printer_id}] Missing default_acceleration in different_settings_to_system[0]: {proc_diffs:?}"
+            );
+
+            assert_eq!(
+                cfg.get("inner_wall_acceleration").and_then(Value::as_str),
+                Some(expected_inner_wall_accel),
+                "[{printer_id}] inner_wall_acceleration should keep tuned base value when source is unmodified 0"
+            );
+            assert!(
+                !proc_diffs.contains("inner_wall_acceleration"),
+                "[{printer_id}] inner_wall_acceleration should not be marked as diff"
+            );
+        }
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn test_convert_applies_filament_color_and_material_overrides() {
+        use crate::domain::models::FilamentOverride;
+
+        let container = AppContainer::build().unwrap();
+        let tmp_dir = std::env::temp_dir().join("ff_bridge_filament_overrides_test");
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+        let src = tmp_dir.join("MultiMatOverride.3mf");
+
+        let mut entries = BTreeMap::new();
+        entries.insert(
+            "3D/3dmodel.model".to_string(),
+            br#"<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+  <metadata name="Application">BambuStudio-02.04.00.70</metadata>
+  <resources>
+    <object id="1" type="model">
+      <mesh>
+        <vertices>
+          <vertex x="0" y="0" z="0"/><vertex x="20" y="0" z="0"/>
+          <vertex x="0" y="20" z="0"/><vertex x="0" y="0" z="20"/>
+        </vertices>
+        <triangles>
+          <triangle v1="0" v2="2" v3="1"/><triangle v1="0" v2="1" v3="3"/>
+          <triangle v1="1" v2="2" v3="3"/><triangle v1="2" v2="0" v3="3"/>
+        </triangles>
+      </mesh>
+    </object>
+  </resources>
+  <build><item objectid="1" transform="1 0 0 0 1 0 0 0 1 128 128 0"/></build>
+</model>"#
+                .to_vec(),
+        );
+        entries.insert(
+            "Metadata/model_settings.config".to_string(),
+            br#"<?xml version="1.0" encoding="UTF-8"?>
+<config>
+  <object id="1"><metadata key="name" value="MultiMat"/><metadata key="extruder" value="1"/></object>
+  <plate>
+    <metadata key="plater_id" value="1"/>
+    <model_instance><metadata key="object_id" value="1"/><metadata key="instance_id" value="0"/></model_instance>
+  </plate>
+</config>"#
+                .to_vec(),
+        );
+
+        let settings = json!({
+            "printable_area": ["0x0", "256x0", "256x256", "0x256"],
+            "filament_colour": ["#FF0000", "#00FF00"],
+            "filament_type": ["PLA", "PLA"],
+            "filament_settings_id": ["Bambu PLA Basic @BBL A1", "Bambu PLA Basic @BBL A1"],
+            "nozzle_temperature": ["215", "215"],
+            "textured_plate_temp": ["60", "60"]
+        });
+        entries.insert(
+            "Metadata/project_settings.config".to_string(),
+            serde_json::to_vec_pretty(&settings).unwrap(),
+        );
+        ZipThreeMfArchiveStore.write_archive(&src, &entries).unwrap();
+
+        let opts = ConversionOptions {
+            target_printer_id: "creator5".to_string(),
+            nozzle_diameter: "0.4".to_string(),
+            output_dir: Some(tmp_dir.to_string_lossy().to_string()),
+            filament_overrides: Some(vec![
+                FilamentOverride {
+                    index: 1,
+                    color: Some("00aaff".to_string()),
+                    material: None,
+                },
+                FilamentOverride {
+                    index: 2,
+                    color: None,
+                    material: Some("PETG".to_string()),
+                },
+            ]),
+            ..Default::default()
+        };
+
+        let res = container.convert_service.convert_file(&src, &opts).unwrap();
+        let out_entries = ZipThreeMfArchiveStore
+            .read_archive(Path::new(&res.output_path))
+            .unwrap();
+        let cfg: Map<String, Value> =
+            serde_json::from_slice(out_entries.get("Metadata/project_settings.config").unwrap())
+                .unwrap();
+
+        let colors: Vec<&str> = cfg
+            .get("filament_colour")
+            .and_then(Value::as_array)
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        let multi_colors: Vec<&str> = cfg
+            .get("filament_multi_colour")
+            .and_then(Value::as_array)
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert_eq!(colors[0], "#00AAFF");
+        assert_eq!(colors[1], "#00FF00");
+        assert_eq!(multi_colors[0], "#00AAFF");
+        assert_eq!(multi_colors[1], "#00FF00");
+
+        let types: Vec<&str> = cfg
+            .get("filament_type")
+            .and_then(Value::as_array)
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        let ids: Vec<&str> = cfg
+            .get("filament_settings_id")
+            .and_then(Value::as_array)
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert_eq!(types[0], "PLA");
+        assert_eq!(types[1], "PETG");
+        assert!(
+            ids[1].to_ascii_uppercase().contains("PETG"),
+            "Slot 2 should resolve to a PETG profile, got: {}",
+            ids[1]
+        );
+
+        let nozzle_temps: Vec<&str> = cfg
+            .get("nozzle_temperature")
+            .and_then(Value::as_array)
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert_eq!(
+            nozzle_temps[0], "215",
+            "Slot 1 should keep designer PLA temp 215"
+        );
+        let slot2_temp: f64 = nozzle_temps[1].parse().unwrap();
+        assert!(
+            slot2_temp >= 230.0,
+            "Slot 2 should use official PETG nozzle temp (>=230), got {slot2_temp}"
+        );
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn test_all_supported_materials_resolve_accurately_for_all_printers() {
+        use crate::domain::ports::ProfileRepository;
+
+        let container = AppContainer::build().unwrap();
+        let catalog = container.repo.catalog();
+        assert_eq!(catalog.printers.len(), 5);
+
+        for printer in &catalog.printers {
+            assert!(
+                !printer.supported_materials.is_empty(),
+                "[{}] supported_materials should not be empty",
+                printer.id
+            );
+            for brand in [FilamentBrand::Generic, FilamentBrand::Flashforge] {
+                for material in &printer.supported_materials {
+                    let resolved = container
+                        .repo
+                        .resolve_filament_profile(&printer.id, "0.4", brand, material, "")
+                        .unwrap();
+                    assert!(
+                        resolved.material_type.eq_ignore_ascii_case(material),
+                        "[{}] brand={brand:?} material='{material}' resolved to '{}' (id='{}')",
+                        printer.id,
+                        resolved.material_type,
+                        resolved.id
+                    );
+                }
+            }
+        }
+    }
 }
